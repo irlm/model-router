@@ -196,6 +196,16 @@ def ts_key(ts):
     return s + ':00' if len(s) == 16 else s
 
 
+def usage_delta(u, prev):
+    """What a later row of the same message adds over the usage counted before it: the token kinds, the cache-write split
+    (cache_creation.ephemeral_*) included, each floored at zero. Cost is linear in tokens, so pricing the delta prices the message once."""
+    out = {k: max(0, (u.get(k) or 0) - (prev.get(k) or 0)) for k in TOKENS}
+    cc, pc = u.get('cache_creation') or {}, prev.get('cache_creation') or {}
+    if cc or pc:
+        out['cache_creation'] = {k: max(0, (cc.get(k) or 0) - (pc.get(k) or 0)) for k in ('ephemeral_5m_input_tokens', 'ephemeral_1h_input_tokens')}
+    return out
+
+
 def by_class_of(calls):
     """The window's Agent calls summed per class: n and cost of the priced calls (a call whose subagent transcript was not matched
     has no cost: it is counted in 'unpriced', apart, and nowhere else, so a saving is never computed on a zero), the types and the
@@ -239,7 +249,7 @@ def collect(days=30, now=None, splits=None):
                                                 'write_cost': 0.0, 'idle_returns': 0, 'idle_cost': 0.0, 'prev_ts': None})   # main transcript -> counts (current window)
     daily = collections.Counter()                            # day -> catalog $ (main and subagents)
     pmsgs = collections.Counter(); pcost = collections.Counter()   # (segment, where, model, effort) when splits are set
-    seen = set()
+    seen = {}                                                # message id -> the usage counted for it so far
     fixed = collections.defaultdict(fixed_text.Session)       # main transcript -> the lists and skill bodies it carries
     files = 0
     # A transcript last written before the earlier window began holds nothing inside it (its lines are no newer
@@ -299,20 +309,26 @@ def collect(days=30, now=None, splits=None):
                                     calls[it['tool_use_id']]['failed'] = True
                 if t == 'assistant' and isinstance(m.get('content'), list):
                     u, model, mid = m.get('usage') or {}, m.get('model') or '?', m.get('id')
-                    if u and model != '<synthetic>' and (mid, u.get('output_tokens')) not in seen:
+                    prev = seen.get(mid) if mid else None
+                    # One message is several rows (a block each) with the same id. Their usage is the same, so the first counts and
+                    # the rest are skipped; a streamed message whose later rows carry rising counts adds only what the last one added.
+                    if u and model != '<synthetic>' and (prev is None or (u.get('output_tokens') or 0) > (prev.get('output_tokens') or 0)):
+                        first = prev is None
                         if mid:
-                            seen.add((mid, u.get('output_tokens')))
+                            seen[mid] = u
+                        if not first:
+                            u = usage_delta(u, prev)
                         entry = price.model_entry(model, CAT)
                         if not entry:
                             model = model + ' (no price)'
                         c = (price.price_usage(u, entry) or 0) if entry else 0
                         w5, w1 = price.cache_write_split(u)   # the writes by lifetime, kept with the tokens so a counterfactual prices them as the actual was
                         oc = u.get('output_tokens', 0) * price.rates(entry)['out'] if entry else 0
-                        if not is_sub:
+                        if not is_sub and first:
                             fixed[str(f)].request(u, price.rates(entry) if entry else None, ts, window == 'cur')
                         if window == 'cur' and not is_sub:
                             s = sessions[str(f)]
-                            s['msgs'] += 1
+                            s['msgs'] += first
                             # The cache: what this turn re-read, what it wrote, and whether it came back after an idle hour
                             rt = price.rates(entry) if entry else None
                             rd, wr = u.get('cache_read_input_tokens', 0) or 0, u.get('cache_creation_input_tokens', 0) or 0
@@ -328,17 +344,17 @@ def collect(days=30, now=None, splits=None):
                             key = (window, 'sub' if is_sub else 'main', model, effort or '?')
                             for k in TOKENS:
                                 tok[key][k] += u.get(k, 0) or 0
-                            msgs[key] += 1; cost[key] += c; out_cost[key] += oc
+                            msgs[key] += first; cost[key] += c; out_cost[key] += oc
                             if window == 'cur':
                                 daily[local_day(ts)] += c
                                 if splits:
                                     pk = (sum(1 for sp in split_keys if ts_key(ts) >= sp), 'sub' if is_sub else 'main', model, effort or '?')
-                                    pmsgs[pk] += 1; pcost[pk] += c
+                                    pmsgs[pk] += first; pcost[pk] += c
                                     for k in TOKENS:
                                         ptok[pk][k] += u.get(k, 0) or 0
                                     ptok[pk]['cache_write_5m'] += w5; ptok[pk]['cache_write_1h'] += w1
                         if is_sub and r.get('agentId'):
-                            agent_cost[r['agentId']] += c; agent_model[r['agentId']] = model; agent_msgs[r['agentId']] += 1
+                            agent_cost[r['agentId']] += c; agent_model[r['agentId']] = model; agent_msgs[r['agentId']] += first
                             for k in TOKENS:
                                 agent_tok[r['agentId']][k] += u.get(k, 0) or 0
                             agent_tok[r['agentId']]['cache_write_5m'] += w5; agent_tok[r['agentId']]['cache_write_1h'] += w1

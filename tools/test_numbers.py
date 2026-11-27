@@ -48,5 +48,29 @@ class Timestamps(unittest.TestCase):
             log.unlink()
 
 
+class EffortChange(unittest.TestCase):
+    def test_an_effort_change_on_the_same_model_is_measured_per_message(self):
+        # xhigh to low on Opus: the same model on both sides, so same-work (the after tokens at the before model) is the
+        # after cost itself and reads 0 by construction; what changed is the token count, which the per-message delta keeps.
+        tok_b = {'input_tokens': 3_000_000, 'output_tokens': 0, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}   # $12 on Opus
+        tok_a = {'input_tokens': 2_250_000, 'output_tokens': 0, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}   # $9
+        seg = lambda tok, total, eff: {'main_msgs': 100, 'main_total': total, 'main_rows': [{'model': 'claude-opus-5-5', 'effort': eff, 'msgs': 100, 'cost': total, 'tok': tok}]}
+        events = [{'at': '2026-11-01T10:00Z', 'kind': 'mark', 'detail': 'effort low'}]
+        r = status.realized_savings({'subagents': {'calls': []}, 'segments': [seg(tok_b, 12.0, 'xhigh'), seg(tok_a, 9.0, 'low')]}, events, [])
+        main = r['latest']['main']
+        self.assertAlmostEqual(main['saved'], 3.0, 2)
+        self.assertEqual(main['basis'], 'per-message')
+        self.assertFalse(main['same_work'])
+
+    def test_a_model_change_keeps_same_work(self):
+        tok = {'input_tokens': 1_000_000, 'output_tokens': 0, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}
+        seg = lambda model, total: {'main_msgs': 100, 'main_total': total, 'main_rows': [{'model': model, 'effort': 'low', 'msgs': 100, 'cost': total, 'tok': tok}]}
+        events = [{'at': '2026-11-01T10:00Z', 'kind': 'mark', 'detail': 'opus'}]
+        r = status.realized_savings({'subagents': {'calls': []}, 'segments': [seg('claude-fable-5-1', 10.0), seg('claude-opus-5-5', 4.0)]}, events, [])
+        main = r['latest']['main']
+        self.assertEqual(main['basis'], 'same-work')
+        self.assertAlmostEqual(main['saved'], 10.0 - 4.0, 2)   # the after tokens at Fable's rate ($10) minus what they cost ($4)
+
+
 if __name__ == '__main__':
     unittest.main()

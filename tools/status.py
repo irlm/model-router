@@ -855,8 +855,10 @@ def realized_savings(usage, events, families):
         return dict(t)
 
     def main_same_work(after_seg, ref):
-        """The after segment's main-session tokens priced at the reference (model, effort)'s model rates, minus actual."""
-        if not ref:
+        """The after segment's main-session tokens priced at the reference (model, effort)'s model rates, minus actual. None when
+        the reference model is the after side's own: the same tokens at the same rate are the actual cost, so the figure would be
+        0 whatever the change did (an effort change works through the token count); the per-message delta measures that case."""
+        if not ref or top_pair(after_seg) and top_pair(after_seg)[0] == ref[0]:
             return None
         cf = price_tokens(main_tok(after_seg), ref[0])
         return round(cf - after_seg['main_total'], 2) if cf is not None else None
@@ -918,6 +920,7 @@ def realized_savings(usage, events, families):
         main = {'before': {'msgs': b['main_msgs'], 'cost': b['main_total'], 'per_msg': pb, 'tok_per_msg': round(bt / b['main_msgs']) if b['main_msgs'] else None},
                 'after': {'msgs': a['main_msgs'], 'cost': a['main_total'], 'per_msg': pa, 'tok_per_msg': round(atk / a['main_msgs']) if a['main_msgs'] else None},
                 'saved': sw_main if sw_main is not None else per_msg_saved, 'saved_per_msg': per_msg_saved, 'same_work': sw_main is not None,
+                'basis': 'same-work' if sw_main is not None else 'per-message',
                 'ref': top_pair(b), 'rows': rows, 'baseline_per_msg': base_main, 'vs_baseline': vs_base_main}
         # A change to the Agent calls (routing, apply, revert) is scored on them alone: the main sessions' delta is shown
         # but not credited, or a quiet day in the main session reads as the routing's saving. A mark is a note on

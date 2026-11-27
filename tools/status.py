@@ -58,7 +58,9 @@ RUNG_MIN_N = 20               # trials behind a rung before a struggling family 
 UNMEASURED_MODEL_FLOOR = 1.0  # dollars in the window on a model no family has receipts for before the advice names it
 # Opus 5.5 cost per success divided by Fable 5.1's on the families where both were run at the same effort:
 # repo_fix 0.178/0.481 = 0.37, web_research 0.12/0.30 = 0.40 (results/cell8), same results on both.
-OPUS_OVER_FABLE = (0.37, 0.40)
+OPUS_OVER_FABLE_TOKENS = (0.925, 1.0)   # results/cell8: Opus 5.5 cost 37-40% of Fable 5.1 on the same tasks, at a 0.40 list-price ratio (4 vs 10 in):
+                                          # the tokens' own ratio, which prices against any Fable id (tier_saving)
+OPUS_ID = 'claude-opus-5-5'              # the Opus the sweep measured
 WEB_RESEARCHER_COST = 0.022   # Haiku low per fact lookup, 76/78 correct (results/cell8)
 FIND_FEATURE_COST = 0.0046    # Haiku low per code search, 214/216 found (routing.json evidence)
 BROWSER_FLOW_COST = 0.0367    # Haiku low per browser flow, 63/63 on the toy app (routing.json evidence)
@@ -186,7 +188,7 @@ def evidence_of(rf):
     """A family's variant ('kunit', 'vitest' or '') and the evidence cell of its default model, effort and variant in
     routing.json, {} when no cell has that key (the pane then shows no rate, not another cell's)."""
     d = rf.get('default') or {}
-    model_id = next((mid for mid, alias in decide.ALIAS.items() if alias == d.get('model')), d.get('model'))
+    model_id = decide.model_id(d.get('model'))
     variant = variant_of(rf.get('requires'))
     key = f"{model_id} {d.get('effort')}{'+' + variant if variant else ''}"
     return variant, ((rf.get('decided') or {}).get('evidence') or {}).get(key) or {}
@@ -311,6 +313,23 @@ def catalog_prices(catalog):
         out[mid] = {'in': round(r['in'] * 1e6, 4), 'out': round(r['out'] * 1e6, 4), 'read': round(r['cache_read'] * 1e6, 4),
                     'write_5m': round(r['write_5m'] * 1e6, 4), 'write_1h': round(r['write_1h'] * 1e6, 4)}
     return out
+
+
+def tier_saving(fable_id, catalog=None):
+    """What moving this Fable id's main-session spend to Opus 5.5 would save, as a (low, high) share: the measured tokens ratio
+    times the two ids' list input prices. Fable 5.1 (10 in): 0.60-0.63; Fable 5.2 (8 in): 0.50-0.54. (None, None) when a price is missing."""
+    cat = catalog or price.catalog()
+    f, o = price.model_entry(fable_id, cat), price.model_entry(OPUS_ID, cat)
+    if not f or not o or not f.get('input_per_mtok') or not o.get('input_per_mtok'):
+        return None, None
+    ratio = o['input_per_mtok'] / f['input_per_mtok']
+    return 1 - OPUS_OVER_FABLE_TOKENS[1] * ratio, 1 - OPUS_OVER_FABLE_TOKENS[0] * ratio
+
+
+def tier_label(model_id):
+    """'Fable 5.2' for claude-fable-5-2, 'Opus 5.5' for claude-opus-5-5, the id itself when it does not read that way."""
+    m = re.match(r'claude-(haiku|sonnet|opus|fable)-(\d+)(?:-(\d+))?', model_id or '')
+    return f"{m.group(1).capitalize()} {m.group(2)}{'.' + m.group(3) if m.group(3) else ''}" if m else (model_id or '?')
 
 
 def tier_of(model_id):
@@ -491,12 +510,18 @@ def suggest(usage, agents, routing=None):
             local = (f"; on this machine in the window: Opus ${oc:.3f} per message over {om} msgs (output ${oo:.3f}), Fable ${fc:.3f} over {fm} "
                      f"(output ${fo:.3f}){f', Opus at {oc / fc:.0%} of Fable per message' if fc else ''}; not the same work on both, so a hint, not a measurement")
         ids = sorted({r['model'].split(' ')[0] for r in fable})
-        other = [m for m in ids if m != 'claude-fable-5-1']
+        other = [m for m in ids if m not in decide.ALIAS]   # a Fable id no family has receipts for
+        # The saving per id: the measured tokens ratio at each id's own list price (Fable 5.2 is cheaper than 5.1, so Opus saves less there)
+        by_id = {m: (sum(r['cost'] for r in fable if r['model'].split(' ')[0] == m), tier_saving(m)) for m in ids}
+        lo = sum(c * (s[0] if s[0] is not None else 0.6) for c, s in by_id.values())
+        hi = sum(c * (s[1] if s[1] is not None else 0.63) for c, s in by_id.values())
+        priced = '; '.join(f"on {tier_label(m)} that is {s[0]:.0%}-{s[1]:.0%}" for m, (c, s) in by_id.items() if s[0] is not None and m != 'claude-fable-5-1')
         out.append({'id': 'tier', 'kind': 'unmeasured', 'stake': round(spend, 2),
-                    'saving': [round(spend * (1 - OPUS_OVER_FABLE[1]), 2), round(spend * (1 - OPUS_OVER_FABLE[0]), 2)],
+                    'saving': [round(lo, 2), round(hi, 2)],
                     'title': f"main sessions on Fable: ${spend:.0f} in {USAGE_DAYS} days",
                     'basis': 'on the measured families Opus 5.5 matched Fable 5.1 (24/24 and 26/26) at 37-40% of the cost (results/cell8); '
                              'main-session work is not measured, so the saving is what it would be if that held'
+                             + (f"; {priced}" if priced else '')
                              + (f"; your rows run on {', '.join(other)}, which no family has receipts for" if other else '') + local,
                     'here': here,
                     'action': 'try `claude --model opus` for routine sessions, `/router mark model opus` to start the before/after count, and compare the next ledger; '

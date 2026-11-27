@@ -10,25 +10,15 @@ Usage: python3 tools/ledger.py [--commit]
 import argparse
 import datetime
 import shutil
-import re
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE / 'tools'))
+from status import claude_version  # noqa: E402  (one copy)
 
 
-def claude_version():
-    exe = shutil.which('claude')
-    if not exe:
-        return 'not found'
-    try:
-        r = subprocess.run([exe, '--version'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return 'unknown'
-    # The first version-shaped word: a tool manager (mise) may print its own notice first.
-    m = re.search(r'\d+\.\d+\.\d+\S*', r.stdout) or re.search(r'\d+\.\d+\.\d+\S*', r.stderr)
-    return m.group(0) if m else 'unknown'
 
 
 def main():
@@ -42,7 +32,7 @@ def main():
     if scan.returncode != 0:
         sys.exit(f'usage_scan failed:\n{scan.stderr}')
     window = subprocess.run([sys.executable, str(HERE / 'tools/consumption.py')], capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=HERE)
-    body = (f"# Usage ledger, {today}\n\nClaude Code {claude_version()}. Catalog-equivalent prices (catalog/models.json); "
+    body = (f"# Usage ledger, {today}\n\nClaude Code {claude_version() or 'unknown'}. Catalog-equivalent prices (catalog/models.json); "
             "on a subscription they measure rate-limit headroom, not a bill.\n\n```\n" + scan.stdout + "```\n\n"
             "## Last 30 days by model and effort\n\n```\n" + (window.stdout if window.returncode == 0 else window.stderr) + "```\n")
     if args.stdout:

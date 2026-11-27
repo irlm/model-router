@@ -23,9 +23,7 @@ Usage: python3 regress.py [--sample 6] [--families find_feature,repo_fix,web_res
 import argparse
 import datetime
 import json
-import math
 import random
-import re
 import subprocess
 import sys
 import shutil
@@ -34,11 +32,12 @@ from pathlib import Path
 
 import decide
 import report
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'tools'))
+import status  # noqa: E402  (variant_of, binom_tail, claude_version: one copy, tested in tools/test_prices.py)
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
 CLAUDE = shutil.which('claude') or 'claude'   # PATH lookup: on Windows the CLI is claude.cmd
-ID_FOR = {alias: mid for mid, alias in decide.ALIAS.items()}
 TASK_FILES = {'find_feature': None, 'fix_bug_hard': 'bench/fix_bug/tasks-hard.json', 'write_tests': 'bench/write_tests/tasks.json',
               'repo_fix': 'bench/repo_fix/tasks.json', 'web_research': 'bench/web_research/tasks.json',
               'research_synthesis': 'bench/research_synthesis/tasks.json',
@@ -50,15 +49,6 @@ def repo_fix_repo():
     names = sorted(p.stem for p in (HERE / 'bench/repo_fix/repos').glob('*.json') if p.stem != 'example')
     return names[0] if names else None
 
-
-def claude_version():
-    try:
-        r = subprocess.run([CLAUDE, '--version'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return 'unknown'
-    # The first version-shaped word: a tool manager (mise) may print its own notice first.
-    m = re.search(r'\d+\.\d+\.\d+\S*', r.stdout) or re.search(r'\d+\.\d+\.\d+\S*', r.stderr)
-    return m.group(0) if m else 'unknown'
 
 
 def prefix_tokens(n=2):
@@ -95,13 +85,7 @@ def task_ids(bench):
     return [t['id'] for t in json.loads((HERE / TASK_FILES[bench]).read_text(encoding='utf-8'))['tasks']]
 
 
-def variant_of(requires):
-    s = ' '.join(requires or [])
-    return 'kunit' if 'KUnit' in s else 'vitest' if 'vitest' in s else ''
 
-
-def binom_tail(n, s, p):
-    return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(s + 1))
 
 
 def main():
@@ -119,7 +103,7 @@ def main():
     ap.add_argument('--prompt-variant', default='a', choices=['a', 'b'], help='b: the paraphrased prompt, where a family has one (web_research, research_synthesis, repo_fix); the spread between a and b is the prompt-robustness check')
     ap.add_argument('--tag', default=None)
     args = ap.parse_args()
-    version = claude_version()
+    version = status.claude_version() or 'unknown'
     tag = args.tag or f"{datetime.date.today().isoformat()}-claude-{version}"
     if not args.tag:   # a second run on the same day and version gets its own tag, so receipts never mix
         n = 2
@@ -139,7 +123,7 @@ def main():
         if not d or not rf.get('decided'):
             lines.append(f'| {fam} | none decided | | | | | skipped | |')
             continue
-        model, effort, variant = ID_FOR.get(d['model'], d['model']), d['effort'], variant_of(rf.get('requires'))
+        model, effort, variant = decide.model_id(d['model']), d['effort'], status.variant_of(rf.get('requires'))
         bench = decide.FAMILIES[fam]['benches'][0]
         if bench in ('fix_bug_hard', 'write_tests') and not (args.kernel_worktree and args.build_dir):
             lines.append(f'| {fam} | {d["model"]} {effort} | | | | | skipped: needs --kernel-worktree and --build-dir | |')
@@ -202,7 +186,7 @@ def main():
         if p0_lo is None or n == 0:
             verdict, tail, dec = 'no decided evidence to compare' if p0_lo is None else 'nothing judged', None, '-'
         else:
-            tail = binom_tail(n, s, p0_lo)
+            tail = status.binom_tail(n, s, p0_lo)
             verdict = 'REGRESSED' if tail < args.alpha else 'ok'
             dec = f"{ev['success']}/{ev['n'] - ev['not_model']} ({p0_lo:.2f}-{p0_hi:.2f})"
         pv = '' if args.prompt_variant == 'a' else f' (prompt {args.prompt_variant})'

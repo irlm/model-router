@@ -49,6 +49,14 @@ FAMILIES = {
     'research_synthesis': {'benches': ['research_synthesis'], 'what': 'write a short research note answering three looked-up questions, each claim with the page that states it'},
 }
 ALIAS = {'claude-haiku-5-5': 'haiku', 'claude-sonnet-5-5': 'sonnet', 'claude-opus-5-5': 'opus', 'claude-fable-5-1': 'fable'}
+
+
+def model_id(name):
+    """The catalog id of a model named by alias (haiku, sonnet, opus, fable: ALIAS) or by id; an unknown name unchanged.
+    The one resolver status.py, regress.py and tools/replay.py share, so a 'fable' default means the same id everywhere."""
+    return next((mid for mid, alias in ALIAS.items() if alias == name), name)
+
+
 HARNESS_FOR = {'anthropic': 'claude', 'openai': 'codex'}  # provider -> adapter in bench/common/harness.py
 REQUIRES = {'kunit': 'the test runner in the loop (KUnit)', 'vitest': 'the test runner in the loop (vitest)'}
 

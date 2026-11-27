@@ -415,8 +415,8 @@ const summaryLines = (s: StatusJson, at: number, seen: Routed[] = [], where = ''
   }
   if (seen.length > 0) {
     const count = (d: Routed['decision']) => seen.filter(x => x.decision === d).length
-    const kept = count('kept'), floored = count('floor'), shadow = count('shadow'), skipped = count('skipped')
-    lines.push(BLANK, line(`routed this session: ${seen.length - kept - floored - shadow - skipped} routed, ${kept} kept${floored ? `, ${floored} held by the risk floor` : ''}${shadow ? `, ${shadow} would have been routed (shadow)` : ''}${skipped ? `, ${skipped} skipped at the hard line` : ''} (mode ${routingMode}${pressureOn ? ', auto under window pressure' : ''}; /router routing ask|auto|shadow|off${full ? '' : '; Details lists them'})`, { bold: true }))
+    const kept = count('kept'), floored = count('floor'), shadow = count('shadow'), skipped = count('skipped'), escalated = count('escalated')
+    lines.push(BLANK, line(`routed this session: ${routedCount(seen)} routed, ${kept} kept${escalated ? `, ${escalated} escalated` : ''}${floored ? `, ${floored} held by the risk floor` : ''}${shadow ? `, ${shadow} would have been routed (shadow)` : ''}${skipped ? `, ${skipped} skipped at the hard line` : ''} (mode ${routingMode}${pressureOn ? ', auto under window pressure' : ''}; /router routing ask|auto|shadow|off${full ? '' : '; Details lists them'})`, { bold: true }))
     if (full) for (const x of seen.slice(-8)) lines.push(line(`  ${clock(x.at)}  ${x.agent}: ${x.from} -> ${x.to}  [${x.family}] ${x.decision}  ${x.description}`, { dim: x.decision !== 'auto' && x.decision !== 'routed' }))
   }
   return lines
@@ -1054,7 +1054,8 @@ const liveLines = (lv: Live, ctxNow: number | null, modelNow: string, s: StatusJ
   const strip = last.map(t => (t.gear === 'down' ? '↓' : t.gear === 'up' ? '↑' : t.advised ? '?' : '·')).join('')
   const down = ts.filter(t => t.gear === 'down'), up = ts.filter(t => t.gear === 'up'), would = ts.filter(t => t.advised && t.gear === 'same')
   const saved = down.reduce((n, t) => n + effortSaving(t), 0)
-  const wouldSave = would.reduce((n, t) => n + ((t.out * priceOf(t.model).out) / 1e6) * ((EFFORT_RATIO[t.sessionEffort] ?? 1) / (EFFORT_RATIO[t.advised ?? 'low'] ?? 1) - 1), 0)
+  // The output was produced at the session effort; the same work at the advised effort is to/from of it, so the saving is 1 - to/from (not from/to - 1, which is effortSaving's shape on tokens already produced at the lower effort).
+  const wouldSave = would.reduce((n, t) => n + ((t.out * priceOf(t.model).out) / 1e6) * (1 - (EFFORT_RATIO[t.advised ?? 'low'] ?? 1) / (EFFORT_RATIO[t.sessionEffort] ?? 1)), 0)
   const tail = mode === 'off' ? 'effort control off (/router effort advise|auto)'
     : mode === 'advise' ? (would.length ? `advise: ${would.length} turn${would.length === 1 ? '' : 's'} read as a measured task and would run at low (est ${money(wouldSave)} less): /router effort auto` : 'advise: no turn read as a measured task yet')
     : `auto: ${down.length} at the measured effort (est ${money(saved)} less)${up.length ? `, ${up.length} back up after errors` : ''}`
@@ -1784,7 +1785,8 @@ export const register: Register = (on, options) => {
         if (arg === 'auto' && mainEffortMode !== 'auto') void recordChange($, 'routing', 'main-session effort auto for this session')
         mainEffortMode = arg
       }
-      return { text: `main-session effort ${mainEffortMode} for this session${arg ? '' : ' (effort advise|auto|off sets it)'}: a prompt that reads as a measured family runs at its measured effort (auto), or the pane says what it would have done (advise); /config makes it permanent.` }
+      const setE = arg === 'advise' || arg === 'auto' || arg === 'off'
+      return { text: `main-session effort ${mainEffortMode} for this session${setE ? '' : ' (effort advise|auto|off sets it)'}: a prompt that reads as a measured family runs at its measured effort (auto), or the pane says what it would have done (advise); /config makes it permanent.` }
     }
     if (verb === 'routing') {
       if (arg === 'ask' || arg === 'auto' || arg === 'off' || arg === 'shadow') {
@@ -1793,7 +1795,8 @@ export const register: Register = (on, options) => {
         await update($, live, v => ({ ...v, escalated: {}, escalatedAt: {}, escalatedRung: {} }))   // a fresh start for the families escalated this session
         if (arg === 'auto' && was !== 'auto') void recordChange($, 'routing', 'auto for this session', measuredProjected((await read($, status))?.json))
       }
-      return { text: `routing ${routingMode} for this session${arg ? '; escalated families cleared' : ' (routing ask|auto|shadow|off sets it)'}; /config makes it permanent.` }
+      const setR = arg === 'ask' || arg === 'auto' || arg === 'off' || arg === 'shadow'
+      return { text: `routing ${routingMode} for this session${setR ? '; escalated families cleared' : ' (routing ask|auto|shadow|off sets it)'}; /config makes it permanent.` }
     }
     // First run on a machine: install the routed agents, then say what the pane's yellow lines mean and what comes next.
     if (verb === 'setup') {

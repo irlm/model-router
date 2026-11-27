@@ -115,3 +115,39 @@ test('the hard line comes after the override: an override on the class routes th
   expect(text).not.toContain('[unmeasured]')
   await settled()
 })
+
+test('pressure resets when the windows cannot be read: a stale 96% does not keep asking', { options: { routing: 'ask' } }, async ($, on) => {
+  const seen: Record<string, unknown>[] = []
+  const clock = { now: NOW }
+  CUSTOM_MOCKS(on, seen, STATUS, clock, [], null, [], 'Skip it: answer with what you have')
+  let reads = 0
+  on('session.usage', () => { if (reads++ === 0) return { value: FULL(clock) }; throw new Error('usage unavailable') })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ ...RUN, command: 'router', args: 'check' })      // the one good read: 96%
+  const notes = { tool: 'Agent', tool_use_id: 'tu-n1', description: 'draft the notes', prompt: 'Draft the release notes for 2.4 from the changelog.', subagent_type: 'general-purpose' } as const
+  await $.tool.call(notes).catch(() => undefined)                        // the read before this decision fails: no pressure known, no question
+  expect(asked(seen)).toBe(false)
+  expect(seen.some(x => x.tool === 'Agent' && x.description === 'draft the notes')).toBe(true)
+  const { text } = await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  expect(text).not.toContain('auto under window pressure')
+  await settled()
+})
+
+test('the window is re-read before a hard-line decision, not only at refresh and turn end', { options: { routing: 'ask' } }, async ($, on) => {
+  const seen: Record<string, unknown>[] = []
+  const clock = { now: NOW }
+  CUSTOM_MOCKS(on, seen, STATUS, clock, [], null, [], 'Skip it: answer with what you have')
+  const usage = { pct: 10 }
+  on('session.usage', () => ({ value: { ...FULL(clock), rateLimits: [{ kind: 'five_hour', percentUsed: usage.pct, resetsAt: new Date(clock.now + 3600_000).toISOString() }] } }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  await $.turn.start({ text: 'write the notes', turnId: 't1' })
+  const a = { tool: 'Agent', tool_use_id: 'tu-a', description: 'draft the notes', prompt: 'Draft the release notes for 2.4 from the changelog.', subagent_type: 'general-purpose' } as const
+  await $.tool.call(a)
+  expect(asked(seen)).toBe(false)                                        // 10%: nothing to ask
+  usage.pct = 96                                                         // the window fills inside the turn
+  const b = { ...a, tool_use_id: 'tu-b', description: 'draft the summary', prompt: 'Draft the summary of the sprint from the board.' }
+  await $.tool.call(b).catch(() => undefined)
+  expect(asked(seen)).toBe(true)
+  await settled()
+})

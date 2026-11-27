@@ -1159,6 +1159,12 @@ async function readLimits($: Dollar): Promise<RateLimit[]> {
     return limits
   } catch (err) {
     unread('rate limits', err)
+    // No reading: no pressure known. A stale 96% would otherwise keep routing on auto and the hard line asking after a reset or a failing host.
+    worstNow = 0
+    if (pressureOn) {
+      pressureOn = false
+      $.ui.toast('router: the rate-limit windows could not be read; your own modes again')
+    }
     return []
   }
 }
@@ -2039,6 +2045,7 @@ export const register: Register = (on, options) => {
       }
       return next(e)
     }
+    if (pressureHard > 0 || pressure > 0) await readLimits($)   // the window as it is now, not as it was at the last refresh: a turn of many calls can fill it
     if (pressureHard > 0 && worstNow >= pressureHard && await runsUnmeasured($, s?.json, agent, e, fam)) {
       // The hard line: a window nearly out, and a call nothing routes (no decided family covers it, its family is REGRESSED, no
       // override names it, its file does not pin haiku) would run on the session model. Ask (ask mode), or say so once (auto);

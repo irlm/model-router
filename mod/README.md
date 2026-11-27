@@ -300,10 +300,11 @@ the status line says `5h 62% (out ~15:40)`. From the pressure line (`pressure` i
 default, 0 turns it off) routing goes `auto` without asking and main-session effort goes `auto` for the
 rest of the window, a toast says so, and your own modes return when the window comes back under. An
 escalation still wins over the pressure: a struggling family is not sent down because the window is full.
-From the hard line (`pressureHard`, 95% by default) an Agent call that no measured family covers is asked
-about before it runs on the session model: run it, or skip it (the main model is told the router skipped
-it and to go on with what it has); in auto mode the pane says so once. Nothing unmeasured is ever moved
-down, at any pressure.
+From the hard line (`pressureHard`, 95% by default) an Agent call that would run unmeasured on the session
+model (nothing routes it: no decided family covers it, its family is REGRESSED, no override names it, and
+its agent file does not pin haiku) is asked about before it runs: run it, or skip it (the main model is told
+the router skipped it and to go on with what it has); in auto mode the pane says so once. Nothing unmeasured
+is ever moved down, at any pressure.
 
 **The prefix share.** A spawn re-reads the fixed prefix (23k tokens here, `results/prefix`) from the
 session's cache on each of its requests before it does anything: cents on any model, and a call whose
@@ -590,9 +591,11 @@ pane draws in the terminal, in the desktop app's Code tab (not under WSL) and in
 panel from extension 2.1.299. Cloud sessions on claude.ai/code do not load the plugins installed on
 your machine, so the widget does not reach them; Remote Control sessions run on your machine and do.
 
-Claude Code itself offers only manual levers for a subagent's model (the docs read 2026-11-03):
-`model` and `effort` in the agent file, the Agent tool's `model` parameter, the
-`CLAUDE_CODE_SUBAGENT_MODEL` and `CLAUDE_CODE_SUBAGENT_EFFORT` variables, `/model`, `opusplan`
+Claude Code itself offers only manual levers for a subagent's model (the docs read 2026-11-26):
+`model` and `effort` in the agent file, the Agent tool's `model` and `effort` parameters, the
+`CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_EFFORT`, `CLAUDE_CODE_EFFORT_LEVEL` and
+`CLAUDE_CODE_SUBAGENT_MODEL_FORCE` variables (the last two override the files and the router; `/router doctor`
+names them when they are set), `/model`, `opusplan`
 (Opus in plan mode, Sonnet to execute: by mode, not by kind of work) and fallback chains when a model
 is overloaded. No page describes an automatic per-task router, and the advice is "route tasks to
 faster, lower-cost models like Haiku" without saying which tasks. This widget is that rule with

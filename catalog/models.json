@@ -27,7 +27,7 @@
     "1h": 2.0
    },
    "context": 1000000,
-   "verified_date": "2026-11-17",
+   "verified_date": "2026-11-26",
    "source": "https://platform.claude.com/docs/en/about-claude/pricing"
   },
   "claude-fable-5-1": {
@@ -41,7 +41,7 @@
     "1h": 2.0
    },
    "context": 1000000,
-   "verified_date": "2026-10-08",
+   "verified_date": "2026-11-26",
    "source": "https://platform.claude.com/docs/en/about-claude/pricing"
   },
   "claude-opus-5-5": {
@@ -55,7 +55,7 @@
     "1h": 2.0
    },
    "context": 1000000,
-   "verified_date": "2026-10-08",
+   "verified_date": "2026-11-26",
    "source": "https://platform.claude.com/docs/en/about-claude/pricing"
   },
   "claude-sonnet-5-5": {
@@ -69,7 +69,7 @@
     "1h": 2.0
    },
    "context": 1000000,
-   "verified_date": "2026-10-08",
+   "verified_date": "2026-11-26",
    "source": "https://platform.claude.com/docs/en/about-claude/pricing"
   },
   "claude-haiku-5-5": {
@@ -77,17 +77,18 @@
    "tier": "small",
    "input_per_mtok": 0.1,
    "output_per_mtok": 0.5,
-   "cache_read_per_mtok": null,
+   "cache_read_per_mtok": 0.01,
    "cache_write_multipliers": {
     "5m": 1.25,
     "1h": 2.0
    },
    "context": 1000000,
-   "verified_date": "2026-10-06",
+   "verified_date": "2026-11-26",
    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
    "notes": [
     "Rates for prompts up to 100K tokens; 0.50 / 2.50 beyond."
-   ]
+   ],
+   "note": " Prompts over 100k tokens pay 5x on every kind (not modelled here)."
   },
   "claude-fable-5": {
    "provider": "anthropic",
@@ -100,7 +101,7 @@
     "1h": 2.0
    },
    "context": 1000000,
-   "verified_date": "2026-11-02",
+   "verified_date": "2026-11-26",
    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
    "notes": [
     "Cache hits $1 / MTok on the page (5.1: $0.25)."
@@ -117,7 +118,7 @@
     "1h": 2.0
    },
    "context": 1000000,
-   "verified_date": "2026-11-02",
+   "verified_date": "2026-11-26",
    "source": "https://platform.claude.com/docs/en/about-claude/pricing"
   },
   "claude-opus-4-8": {
@@ -131,7 +132,7 @@
     "1h": 2.0
    },
    "context": 1000000,
-   "verified_date": "2026-11-02",
+   "verified_date": "2026-11-26",
    "source": "https://platform.claude.com/docs/en/about-claude/pricing"
   },
   "claude-haiku-4-5-20251001": {
@@ -145,7 +146,7 @@
     "1h": 2.0
    },
    "context": 200000,
-   "verified_date": "2026-11-02",
+   "verified_date": "2026-11-26",
    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
    "notes": [
     "The dated id the transcripts carry; one rate for every prompt length."

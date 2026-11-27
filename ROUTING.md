@@ -64,9 +64,17 @@ decision there.
 5. **Retry before step-up when the run did not finish.** A browser disconnect or a tool failure
    shows in the checker's log (cell 5: `drove` not `full`). That run gets a retry on the same tier;
    a bigger model does not fix a lost browser tab (the four disconnects fell on all three tiers).
-6. **The user overrides.** Precedence, from the Claude Code docs: the per-invocation `model`
-   on an Agent call, then the agent file's `model`/`effort`, then `CLAUDE_CODE_SUBAGENT_MODEL`,
-   then the main conversation's model. Anything above this file wins.
+6. **The user overrides.** Precedence, from the Claude Code docs (code.claude.com/docs/en/sub-agents, read
+   2026-11-26): the per-invocation `model` on an Agent call, then the agent file's `model`, then
+   `CLAUDE_CODE_SUBAGENT_MODEL`, then the main conversation's model; for effort, the per-invocation `effort`
+   (2.1.292+), then the agent file's, then `CLAUDE_CODE_SUBAGENT_EFFORT` for a subagent with none, and
+   `CLAUDE_CODE_EFFORT_LEVEL` over all of them. Anything above this file wins. Three settings defeat the
+   routing with no word from the widget, so `/router doctor` names them when set: `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`
+   (2.1.257+) makes Claude Code ignore every agent file's `model`; `CLAUDE_CODE_EFFORT_LEVEL` overrides the
+   files' and the router's effort; a `permissions.deny` rule on `Agent(model:...)` can deny a routed call
+   (2.1.331 matches the subagent's model). Checked on 2026-11-26 with Claude Code 2.1.33x: an Agent call with
+   `model: fable, effort: low` from a session at medium ran its subagent's requests at `effort: low` (the
+   subagent transcript's `api-request` rows), so the per-invocation effort the widget sets is honoured.
 
 ## Where the rules live
 
@@ -94,8 +102,13 @@ decision there.
   | `testing-evidence-collector.md` | browser_flow | haiku / low, plus: drive every checklist step in the browser, judge by what is on screen, report pass/fail per item with evidence; if the browser disconnects, mark the steps that did not run as not_run and say where the flow stopped |
   | `web-researcher.md` (new, 2026-11-01) | web_research | haiku / low, plus: answer from pages read in this session, cite only pages actually opened, say so when none states it. The transcripts' research calls went to the built-in general-purpose agent, which no file can route; this file is the way to route them. |
 
-  The 179 agent files no transcript ever called are in `~/.claude/agents.unused` (`tools/prune_agents.py
-  --revert` restores them); `product-manager.md`, the one custom agent ever called, stays as it was.
+  The agent files no transcript ever called are in `~/.claude/agents.unused` (168 on the author's machine on
+  2026-11-26; `tools/prune_agents.py --revert` restores them), `product-manager.md` among them since its pack
+  was pruned. The two `engineering-*` files above are absent on the author's machine too (the pane says
+  "2 not on this machine"); their rows say what `apply_agents.py` writes where the pack is installed. The 37
+  Markdown files of the pack that are not agents (its README, playbooks, runbooks, integration notes) stay in
+  `~/.claude/agents`: measured 2026-11-26 with `regress.prefix_tokens`, a trivial call reads 27,768 / 27,728
+  tokens with them and 27,726 / 27,726 without, so they cost nothing (Claude Code loads frontmatter only).
   `CLAUDE_CODE_SUBAGENT_MODEL` is not set, on purpose: it would downgrade unmeasured families.
 
 ## Assumptions to keep in view

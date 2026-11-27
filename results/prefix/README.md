@@ -32,3 +32,13 @@ A second small variable: when any `.git` directory sits above the measurement di
 empty one (an empty `/tmp/.git` appeared and vanished on this machine on 2026-11-01), Claude Code
 adds a git status section of about 90 tokens. `regress.py` records `git-above-cwd` instead of a
 number when that is the case. Clean figures on 2026-11-01: 22,684 to 22,692 tokens.
+
+## The non-agent Markdown in ~/.claude/agents costs nothing (2026-11-26)
+
+The pruned agent pack left 37 Markdown files without frontmatter in `~/.claude/agents` (its README, two
+CONTRIBUTING files, `strategy/` playbooks and runbooks, `examples/`, `integrations/*/README.md`).
+`regress.prefix_tokens(2)` with them in place: 27,768 and 27,728 tokens; with them moved out: 27,726 and
+27,726. Claude Code loads agent files by their frontmatter and the rest does not reach the prompt, so
+`prune_agents.py` keeps leaving them (the connector and git-status variables above are bigger than this).
+The figure itself is up from the 22.7k of 2026-11-01: Claude Code's own prefix grew between 2.1.316 and
+2.1.33x, not the agent list (the regress ledger records the prefix per version).

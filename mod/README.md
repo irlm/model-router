@@ -108,7 +108,7 @@ Buttons (at the bottom of the pane) and verbs (`/router <verb>`):
 | | `check` | `tools/status.py` (also prints the table as text); the pane refreshes by itself after every job and every 30 minutes |
 | | `fetch` | the same after `git fetch`, so behind/ahead are current |
 | Re-check routing | `recheck` (`update` still works) | `tools/update.py`: `regress.py` on every family that can run here, then commit and push the entry (`--no-commit` in the marketplace clone) |
-| Ledger now | `ledger` | `tools/ledger.py --commit` (`--stdout` in the marketplace clone: the entry goes to the pane) |
+| Ledger now | `ledger` | `tools/ledger.py`: this machine's monthly entry under `~/.claude/model-router/ledger/`, never committed (the repository is public) |
 | Apply agents | `apply` | `apply_agents.py`: write routing.json's model and effort into the agent files you have in `~/.claude/agents`; installs `agents/web-researcher.md` from the repository when missing; agent files you do not have are absent and skipped |
 | | `upgrade` | `tools/upgrade.py`: the install brought up to date by itself: the marketplace (the GitHub clone, or a checkout of your own when it is clean), then the plugin's cached copy; what remains is `/reload-plugins` in the sessions that are open. The pane's advice says when GitHub has a newer version (checked once a session, kept a day) |
 | | `pull` | `git pull --ff-only` (`dotup` does it; the button is gone) |
@@ -635,11 +635,11 @@ What differs on Windows. `python3` and `python` may be the Microsoft Store place
 print "Python was not found" and fail; the mod skips a name that does not answer `Python 3` and
 tries the next, down to `py`, the launcher the python.org installer adds. When none answers, the
 status line says `no Python 3 on PATH`, and the "Python command" option names the one to use.
-The widget writes the monthly ledger itself on any OS: on a checkout of your own whose last ledger is a
-month old, a refresh runs `tools/ledger.py --commit` once that day (what the Linux systemd timer,
-`tools/install_ledger_timer.sh`, did; it still works and is no longer needed). A checkout that never
-wrote one is left to `l` in the pane or `/router ledger`; the install's clone prints the ledger instead
-of committing it. Re-check can run
+The widget writes the monthly ledger itself on any OS: when this machine's last ledger is a month old,
+or it never wrote one, a refresh runs `tools/ledger.py` once that day (what the Linux systemd timer,
+`tools/install_ledger_timer.sh`, did; it still works and is no longer needed). The entry is written under
+`~/.claude/model-router/ledger/` on any checkout, the install's clone included, and nothing is committed:
+the repository is public. Re-check can run
 web_research, which needs only the `claude` CLI; the kernel families need Linux, and repo_fix
 needs its clone and worktrees set up by hand. The scripts read and write UTF-8 on every platform:
 the mod runs them with `PYTHONUTF8=1`, and each file read, write and git call names the encoding

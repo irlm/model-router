@@ -1534,6 +1534,18 @@ const decideCall = (s: StatusJson, agent: string, prompt: string, model?: string
     cost: f.cost_per_success === null ? '?' : f.cost_per_success.toFixed(3), ...(b?.reason === 'floor' ? { floor: b.word } : {}) }
 }
 
+/** Whether an Agent call would run unmeasured on the session model: nothing routes it (decideCall says nothing, and no standing
+ * escalation sends it to a measured step up) and nothing pins it cheap (a haiku model on the call or in its agent file). What the
+ * hard line asks about; a family word alone is not cover when the family is undecided or REGRESSED. */
+async function runsUnmeasured($: Dollar, s: StatusJson | undefined, agent: string, e: { prompt: string; model?: string; effort?: string }, fam: string | null): Promise<boolean> {
+  if (!s) return !e.model || TIER[e.model] !== 0
+  if (decideCall(s, agent, e.prompt, e.model, e.effort, await $.session.model().catch(() => ''))) return false
+  if (fam && escalationOf(await read($, live), fam, await $.clock.now()) && stepUpOf(fam)) return false
+  const have = s.agents.routed.find(r => r.name === agent)?.have ?? ''
+  if ((e.model && TIER[e.model] === 0) || have.startsWith('haiku')) return false
+  return true
+}
+
 /** Asks the person; 'keep' when they keep what was asked, dismiss, or no one can be asked (a -p run, a background loop). */
 async function askRoute($: Dollar, c: Candidate): Promise<'route' | 'keep' | 'auto'> {
   const route = c.cost === '-' ? `${c.model} ${c.effort} (your override for this project)` : `${c.model} ${c.effort} (measured ${c.rate}, $${c.cost}/success)`
@@ -2027,9 +2039,10 @@ export const register: Register = (on, options) => {
       }
       return next(e)
     }
-    if (!fam && pressureHard > 0 && worstNow >= pressureHard && (!e.model || !(TIER[e.model] === 0))) {
-      // The hard line: a window nearly out, and a call no measured family covers would run on the session model. Ask (ask mode),
-      // or say so once (auto); nothing unmeasured is ever moved down, and a skipped call tells the main model to go on without it.
+    if (pressureHard > 0 && worstNow >= pressureHard && await runsUnmeasured($, s?.json, agent, e, fam)) {
+      // The hard line: a window nearly out, and a call nothing routes (no decided family covers it, its family is REGRESSED, no
+      // override names it, its file does not pin haiku) would run on the session model. Ask (ask mode), or say so once (auto);
+      // nothing unmeasured is ever moved down, and a skipped call tells the main model to go on without it.
       const at0 = await $.clock.now(), run0 = currentRunId(await read($, live))
       const askedH = e.model ? `${e.model} ${e.effort ?? '(default effort)'}` : 'inherit'
       let skip = false

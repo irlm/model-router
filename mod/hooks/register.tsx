@@ -1387,12 +1387,13 @@ async function runJob($: Dollar, name: string, extra: string[] = []) {
 
 // ---- Routing each Agent call to the model and effort the benchmark measured for its kind of task.
 // The keyword lists mirror tools/consumption.py (LOOKUP, SYNTHESIS, CODE), so the ledger and the router agree.
-const LOOKUP = ['what is the', 'which version', 'latest version', 'look up', 'find out', 'check the docs', 'default value',
-  'release date', 'is it supported', 'what does the doc', 'current version', 'find the url']
+const LOOKUP = ['what is the', 'which version', 'latest version', 'look up', 'find out', 'check the docs', 'docs for', 'default value',
+  'release date', 'which release', 'when was', 'released', 'is it supported', 'what does the doc', 'current version', 'find the url']
 // 'a report', not 'report': "report the failures" is what every command-running prompt says.
 const SYNTHESIS = ['research', 'compare', 'comparison', 'a report', 'the report', 'report on', 'compile', 'deep dive', 'survey', 'landscape', 'fact-dense',
   'summarize the', 'write up', 'notes that let']
-const CODE = ['fix', 'implement', 'refactor', 'write tests', 'bug', 'add a', 'change the', 'migrate', 'failing test']
+const CODE = ['fix', 'implement', 'refactor', 'write tests', 'write a test', 'write a unit test', 'add a test', 'bug', 'add a', 'change the', 'migrate',
+  'upgrade', 'failing test']
 const RUNNER = ['failing test', 'test command', 'run the tests', 'run the test', 'npm test', 'vitest', 'pytest', 'cargo test', 'go test',
   'make test', 'tests pass', 'test passes', 'the suite']
 const BROWSER = ['in the browser', 'chrome', 'web page', 'the page at', 'fill the form', 'fill in the form', 'click', 'sign in', 'log in',
@@ -1403,12 +1404,21 @@ const ORCHESTRATE = ['agent tool', 'subagent', 'sub-agent', 'launch, in parallel
 const EXPLORE_TYPES = new Set(['Explore', 'Codebase Onboarding Engineer'])
 // A short question about the code in front of the model (a crash, a trace, a file) is not a fact lookup for the Web Researcher:
 // "what is the cause of this crash in parser.c?" went to haiku low as one. The same list in tools/consumption.py, kept identical by its test.
-const CODEREF = ['crash', 'stack trace', 'traceback', 'this repo', 'the repo', 'this code', 'the codebase', 'in the code', 'this function', 'the function', 'this file']
-const FILE_RE = /\b[\w-]+\.(?:c|h|cc|cpp|py|ts|tsx|js|jsx|go|rs|java|rb|json|ya?ml|toml)\b/
+const CODEREF = ['crash', 'stack trace', 'traceback', 'this repo', 'the repo', 'this code', 'the codebase', 'in the code', 'this function', 'the function', 'this file',
+  'we use', 'this project', 'this monorepo', 'our own', 'in apps/']
+const FILE_RE = /\b[\w-]+\.(?:c|h|cc|cpp|py|ts|tsx|js|jsx|go|rs|java|rb|json|ya?ml|toml|md|sh|txt|php)\b/
 // The risk floor: a change or a browser flow that touches these is never moved down, whatever family it reads as. A measured
 // 72/72 on a test suite says nothing about a payments migration or a production deploy; the call runs as asked and the log says why.
-const RISK = ['auth', 'password', 'secret', 'credential', 'payment', 'billing', 'invoice', 'migration', 'drop table', 'rm -rf', 'force push', '--force', 'production', 'deploy', 'terraform', 'kubectl', 'wipe', 'delete all']
+const RISK = ['auth', 'authentication', 'authorization', 'oauth', 'password', 'secret', 'credential', 'payment', 'billing', 'invoice', 'migration',
+  'drop table', 'rm -rf', 'force push', '--force', 'production', 'deploy', 'deployment', 'terraform', 'kubectl', 'wipe', 'delete all']
 const FLOORED = new Set(['repo_fix', 'browser_flow'])
+/** A phrase matched whole, with its plain inflections: 'fix' is not in 'prefix', 'log in' not in 'changelog in', 'auth' not in 'author',
+ * while 'payments', 'clicked' and 'https' count. Letters and digits bound a word, punctuation does not ('--force', 'rm -rf'). The same
+ * rule as tools/consumption.py _phrase_re, so the ledger and the router agree on every call. */
+const phraseRe = (w: string) => new RegExp('(?<![a-z0-9])(?:' + w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + ')(?:s|es|ed|d|ing)?(?![a-z0-9])')
+const phraseRes = new Map<string, RegExp>()
+/** The phrases of WORDS found whole in the lower-cased prompt P, in list order. */
+const hits = (words: readonly string[], p: string) => words.filter(w => { let r = phraseRes.get(w); if (!r) { r = phraseRe(w); phraseRes.set(w, r) } return r.test(p) })
 // A test command in a subagent's own Bash call: the runner-in-the-loop condition a routed fix was measured under.
 const RUNNER_CMD = ['pytest', 'npm test', 'npm run test', 'pnpm test', 'yarn test', 'vitest', 'jest', 'cargo test', 'go test', 'make test', 'make check', 'tox', 'unittest', 'phpunit', 'rspec', 'mvn test', 'gradle test', 'ctest', 'kunit']
 /** A routed code search that found nothing: an empty result is not a success, and the row says so. */
@@ -1437,25 +1447,30 @@ let sessionCwd = ''
 const RUNNER_NOTE = '\n\nRun the test command before you finish; the task counts as done only when the suite passes.'
 
 type Match = { family: string; why: string }
-/** The measured family a call belongs to, from its agent type and prompt; null where none covers it (no blind downgrade). */
-const matchFamily = (agent: string, prompt: string): Match | null => {
+type Classed = { cls: string; family: string | null; why: string }
+/** The class of an Agent call as tools/consumption.py's classify names it (the ledger's and the overrides' key) and the measured
+ * family it belongs to, null where none covers it (no blind downgrade). The same order as classify, kept by a test that runs
+ * the same cases through both: the type first, then the orchestrator rule, then a code word (a wrong lookup or browser flow
+ * goes to haiku, a wrong code change goes nowhere), then the browser, lookup and synthesis words. */
+const classifyCall = (agent: string, prompt: string): Classed => {
   const p = prompt.toLowerCase(), t = agent.toLowerCase()
-  // The same order as tools/consumption.py's classify, so what the ledger counts and what is routed agree (a test runs the
-  // same cases through both): the type first, then the orchestrator rule, then the prompt's words.
-  if (EXPLORE_TYPES.has(agent)) return { family: 'find_feature', why: `${agent}: read-only code search` }
-  if (agent === 'Web Researcher') return { family: 'web_research', why: 'the lookup agent' }
-  if (agent === 'Evidence Collector' || t.includes('browser')) return { family: 'browser_flow', why: agent === 'Evidence Collector' ? 'the browser agent' : `${agent}: a browser agent` }
-  if (t.includes('review')) return null   // a code review is not measured, whatever its prompt asks on the way
-  if (ORCHESTRATE.some(k => p.includes(k))) return null
-  if (BROWSER.filter(k => p.includes(k)).length >= 2) return { family: 'browser_flow', why: 'a browser flow' }
-  if (p.length < 900 && LOOKUP.some(k => p.includes(k)) && !CODEREF.some(k => p.includes(k)) && !FILE_RE.test(p)) return { family: 'web_research', why: 'a short fact lookup' }
-  // A prompt that runs a test command, or asks for a code change, is not a research note, whatever else it says
-  // ("run pytest and report the failures", "compare the two parsers and fix the bug").
-  const runs = RUNNER.some(k => p.includes(k))
-  const code = CODE.some(k => p.includes(k))
-  if (!runs && !code && SYNTHESIS.some(k => p.includes(k))) return { family: 'research_synthesis', why: 'a research note' }   // acts only once the family is decided
-  if (runs && code) return { family: 'repo_fix', why: 'a fix with the test runner in the loop' }
-  return null
+  if (EXPLORE_TYPES.has(agent)) return { cls: 'code-explore', family: 'find_feature', why: `${agent}: read-only code search` }
+  if (agent === 'Web Researcher') return { cls: 'fact-lookup', family: 'web_research', why: 'the lookup agent' }
+  if (agent === 'Evidence Collector' || t.includes('browser')) return { cls: 'browser-flow', family: 'browser_flow', why: agent === 'Evidence Collector' ? 'the browser agent' : `${agent}: a browser agent` }
+  if (t.includes('review')) return { cls: 'code-review', family: null, why: 'a code review' }   // not measured, whatever its prompt asks on the way
+  if (hits(ORCHESTRATE, p).length) return { cls: 'other', family: null, why: 'an orchestrator' }
+  const code = hits(CODE, p).length > 0, runs = hits(RUNNER, p).length > 0
+  // A code change: repo_fix only with the test runner in the loop (72/72 was measured that way); without it, a class for the ledger and the overrides, no family.
+  if (code) return runs ? { cls: 'code-change', family: 'repo_fix', why: 'a fix with the test runner in the loop' } : { cls: 'code-change', family: null, why: 'a code change without the runner' }
+  if (hits(BROWSER, p).length >= 2) return { cls: 'browser-flow', family: 'browser_flow', why: 'a browser flow' }
+  if (p.length < 900 && hits(LOOKUP, p).length && !hits(CODEREF, p).length && !FILE_RE.test(p)) return { cls: 'fact-lookup', family: 'web_research', why: 'a short fact lookup' }
+  if (!runs && hits(SYNTHESIS, p).length) return { cls: 'research-synthesis', family: 'research_synthesis', why: 'a research note' }   // acts only once the family is decided
+  return { cls: 'other', family: null, why: '' }
+}
+/** The measured family a call belongs to, from its agent type and prompt; null where none covers it. */
+const matchFamily = (agent: string, prompt: string): Match | null => {
+  const m = classifyCall(agent, prompt)
+  return m.family ? { family: m.family, why: m.why } : null
 }
 
 type Candidate = { family: string; why: string; agent: string; asked: string; model: string; effort: string; rate: string; cost: string; floor?: string }
@@ -1467,9 +1482,6 @@ const stepUpOf = (fam: string) => {
 /** The rung an escalation from the default starts on: 1 (the step up) when the family has one, else 2 (as asked). */
 const rungFor = (fam: string) => (stepUpOf(fam) ? 1 : 2)
 /** What the evidence says this call should run on, or null when it already does or nothing measured covers it. */
-const FAMILY_CLASS: Record<string, string> = { find_feature: 'code-explore', web_research: 'fact-lookup', browser_flow: 'browser-flow', repo_fix: 'code-change', research_synthesis: 'research-synthesis' }
-/** The consumption scan's class of this call, for the per-project overrides. */
-const classOf = (agent: string, family: string | null) => family ? FAMILY_CLASS[family] ?? 'other' : agent.toLowerCase().includes('review') ? 'code-review' : 'other'
 
 const TIER: Record<string, number> = { haiku: 0, sonnet: 1, opus: 2, fable: 3 }
 const EFFORT_RANK: Record<string, number> = { low: 0, medium: 1, high: 2, xhigh: 3, max: 4 }
@@ -1494,7 +1506,7 @@ const decideCall = (s: StatusJson, agent: string, prompt: string, model?: string
   const m = matchFamily(agent, prompt)
   const asked = model ? `${model} ${effort ?? '(default effort)'}` : (s.agents.routed.find(r => r.name === agent)?.have ?? 'inherit')
   // The person's override for this project and class comes first: what they chose after a learned suggestion.
-  const ov = s.overrides?.[projectKey]?.[classOf(agent, m?.family ?? null)]
+  const ov = s.overrides?.[projectKey]?.[classifyCall(agent, prompt).cls]   // the ledger's class of the call: what a learned suggestion told the person to override
   if (ov && MODELS.has(ov.model) && EFFORTS.has(ov.effort)) {
     if (asked === `${ov.model} ${ov.effort}`) return null
     return { family: m?.family ?? 'override', why: `${m?.why ?? agent}: your override for this project`, agent, asked, model: ov.model, effort: ov.effort, rate: 'your choice', cost: '-' }
@@ -1504,7 +1516,7 @@ const decideCall = (s: StatusJson, agent: string, prompt: string, model?: string
   if (!f?.model || !f.effort || !MODELS.has(f.model) || !EFFORTS.has(f.effort)) return null
   if (f.last_check?.verdict === 'REGRESSED') return null   // the family failed its last check on this Claude Code version: as asked until a check passes
   if (asked === `${f.model} ${f.effort}` || !dearer(asked, f.model, f.effort, sessionModel)) return null
-  const risk = FLOORED.has(f.name) ? RISK.find(k => prompt.toLowerCase().includes(k)) : undefined
+  const risk = FLOORED.has(f.name) ? hits(RISK, prompt.toLowerCase())[0] : undefined
   return { family: f.name, why: m.why, agent, asked, model: f.model, effort: f.effort, rate: f.rate ?? '?',
     cost: f.cost_per_success === null ? '?' : f.cost_per_success.toFixed(3), ...(risk ? { floor: risk } : {}) }
 }

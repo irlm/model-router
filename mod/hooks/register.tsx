@@ -1502,23 +1502,36 @@ const dearer = (asked: string, model: string, effort: string, sessionModel: stri
   return a.effort !== null && a.effort > EFFORT_RANK[effort]
 }
 
+type Blocked = { reason: 'override'; model: string; effort: string } | { reason: 'regressed' } | { reason: 'floor'; word: string } | null
+/** The gate every path that moves a call runs through, in this order: the person's override for this project and class (it
+ * decides the target), a family whose last regression check said REGRESSED (as asked until a check passes), the risk floor
+ * (a fix or a browser flow that names auth, payments, a migration, production or a destructive command runs as asked).
+ * decideCall, the escalation step up, the hard line, shadow mode and the main-session effort all ask it, so no path can
+ * move down what the README says is never moved down. */
+const blockedBy = (s: StatusJson, agent: string, prompt: string, family: string | null): Blocked => {
+  const ov = s.overrides?.[projectKey]?.[classifyCall(agent, prompt).cls]   // the ledger's class of the call: what a learned suggestion told the person to override
+  if (ov && MODELS.has(ov.model) && EFFORTS.has(ov.effort)) return { reason: 'override', model: ov.model, effort: ov.effort }
+  if (!family) return null
+  if (s.families.find(x => x.name === family)?.last_check?.verdict === 'REGRESSED') return { reason: 'regressed' }
+  const word = FLOORED.has(family) ? hits(RISK, prompt.toLowerCase())[0] : undefined
+  return word ? { reason: 'floor', word } : null
+}
+
 const decideCall = (s: StatusJson, agent: string, prompt: string, model?: string, effort?: string, sessionModel = ''): Candidate | null => {
   const m = matchFamily(agent, prompt)
   const asked = model ? `${model} ${effort ?? '(default effort)'}` : (s.agents.routed.find(r => r.name === agent)?.have ?? 'inherit')
-  // The person's override for this project and class comes first: what they chose after a learned suggestion.
-  const ov = s.overrides?.[projectKey]?.[classifyCall(agent, prompt).cls]   // the ledger's class of the call: what a learned suggestion told the person to override
-  if (ov && MODELS.has(ov.model) && EFFORTS.has(ov.effort)) {
-    if (asked === `${ov.model} ${ov.effort}`) return null
-    return { family: m?.family ?? 'override', why: `${m?.why ?? agent}: your override for this project`, agent, asked, model: ov.model, effort: ov.effort, rate: 'your choice', cost: '-' }
+  const b = blockedBy(s, agent, prompt, m?.family ?? null)
+  if (b?.reason === 'override') {
+    if (asked === `${b.model} ${b.effort}`) return null
+    return { family: m?.family ?? 'override', why: `${m?.why ?? agent}: your override for this project`, agent, asked, model: b.model, effort: b.effort, rate: 'your choice', cost: '-' }
   }
   if (!m) return null
   const f = s.families.find(x => x.name === m.family)
   if (!f?.model || !f.effort || !MODELS.has(f.model) || !EFFORTS.has(f.effort)) return null
-  if (f.last_check?.verdict === 'REGRESSED') return null   // the family failed its last check on this Claude Code version: as asked until a check passes
+  if (b?.reason === 'regressed') return null   // the family failed its last check on this Claude Code version: as asked until a check passes
   if (asked === `${f.model} ${f.effort}` || !dearer(asked, f.model, f.effort, sessionModel)) return null
-  const risk = FLOORED.has(f.name) ? hits(RISK, prompt.toLowerCase())[0] : undefined
   return { family: f.name, why: m.why, agent, asked, model: f.model, effort: f.effort, rate: f.rate ?? '?',
-    cost: f.cost_per_success === null ? '?' : f.cost_per_success.toFixed(3), ...(risk ? { floor: risk } : {}) }
+    cost: f.cost_per_success === null ? '?' : f.cost_per_success.toFixed(3), ...(b?.reason === 'floor' ? { floor: b.word } : {}) }
 }
 
 /** Asks the person; 'keep' when they keep what was asked, dismiss, or no one can be asked (a -p run, a background loop). */
@@ -2047,12 +2060,21 @@ export const register: Register = (on, options) => {
       const reissued = !standing && !!prior
       const stepReissued = !!standing && !!prior?.step   // the step up was re-issued too: the next rung
       const why = stepReissued ? `the step up was re-issued too` : standing ?? (reissued ? 're-issued within 10 min of a routed call' : null)
-      if (why) {
+      // The gate first: an override decides the target whatever the escalation says (decideCall applies it below); a floored
+      // ask or a regressed family runs as asked, step up or not.
+      const blocked = why && s?.json ? blockedBy(s.json, agent, e.prompt, fam) : null
+      if (why && blocked?.reason !== 'override') {
         // The rung: a family escalated from its default goes to its measured step up first (find_feature: sonnet low, 144/144, a
         // tenth of the session model), and to "as asked" when the step up fails or is re-issued too, or when it has none.
         const rung = stepReissued ? 2 : reissued ? rungFor(fam) : (lv.escalatedRung?.[fam] ?? 2)
         if (reissued || stepReissued) await update($, live, v => ({ ...v, escalated: { ...v.escalated, [fam]: why }, escalatedAt: { ...v.escalatedAt, [fam]: now }, escalatedRung: { ...(v.escalatedRung ?? {}), [fam]: rung } }))
         const asked = e.model ? `${e.model} ${e.effort ?? '(default effort)'}` : (s?.json?.agents.routed.find(r => r.name === agent)?.have ?? 'inherit')
+        if (blocked) {
+          const decision: Routed['decision'] = blocked.reason === 'floor' ? 'floor' : 'kept'
+          await update($, routed, r => [...r, { at: now, agent, family: fam, from: asked, to: 'as asked', decision, description: e.description, callId: e.tool_use_id, runId: currentRunId(lv) }].slice(-50))
+          await logRouted($, fam, agent, asked, 'as asked', decision)
+          return next(e)
+        }
         const su = rung === 1 ? stepUpOf(fam) : null
         if (su && dearer(asked, su.model, su.effort, await $.session.model().catch(() => ''))) {
           const to = `${su.model} ${su.effort} (step up)`

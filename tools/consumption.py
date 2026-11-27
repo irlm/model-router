@@ -177,17 +177,30 @@ def struggle_of(calls, sessions):
 
 def local_day(ts):
     """The local calendar day of a transcript or log timestamp (UTC): the day the person worked, as the pane's bars and
-    its 'days ago' count it; the UTC day put evening work on the next bar west of Greenwich."""
+    its 'days ago' count it; the UTC day put evening work on the next bar west of Greenwich. A timestamp without a zone
+    (the minute-trimmed form calls once carried) is UTC too, not local: read as local it moved evening calls a day."""
     try:
-        return datetime.datetime.fromisoformat(ts.replace('Z', '+00:00')).astimezone().date().isoformat()
+        d = datetime.datetime.fromisoformat(ts.replace('Z', '+00:00'))
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=datetime.timezone.utc)
+        return d.astimezone().date().isoformat()
     except (AttributeError, ValueError):
         return (ts or '')[:10]
+
+
+def ts_key(ts):
+    """A UTC timestamp as 'YYYY-MM-DDTHH:MM:SS', comparable as a string whatever form it came in: a transcript's
+    '...T10:15:30.000Z', a change log's '...T10:15Z' (minutes, written before 0.33.0) or '...T10:15:00Z', a trimmed
+    '...T10:15'. Compared raw, ':' sorts before 'Z', so a main row at 10:15:30 fell before a change made at 10:15."""
+    s = (ts or '').rstrip('Z')[:19]
+    return s + ':00' if len(s) == 16 else s
 
 
 def collect(days=30, now=None, splits=None):
     """The window's consumption; with `splits` (sorted ISO UTC times, the recorded changes), the current
     window is also cut into segments between them, so each change can be measured in its own window
     (tools/status.py realized_savings): segment i is the stretch before change i, segment i+1 the one after."""
+    split_keys = [ts_key(sp) for sp in (splits or [])]   # the change log's minutes, comparable with a transcript's seconds
     now = now or datetime.datetime.now(datetime.timezone.utc)
     since_cur = (now - datetime.timedelta(days=days)).isoformat()
     since_prev = (now - datetime.timedelta(days=2 * days)).isoformat()
@@ -297,7 +310,7 @@ def collect(days=30, now=None, splits=None):
                             if window == 'cur':
                                 daily[local_day(ts)] += c
                                 if splits:
-                                    pk = (sum(1 for sp in splits if ts >= sp), 'sub' if is_sub else 'main', model, effort or '?')
+                                    pk = (sum(1 for sp in split_keys if ts_key(ts) >= sp), 'sub' if is_sub else 'main', model, effort or '?')
                                     pmsgs[pk] += 1; pcost[pk] += c
                                     for k in TOKENS:
                                         ptok[pk][k] += u.get(k, 0) or 0
@@ -313,7 +326,7 @@ def collect(days=30, now=None, splits=None):
                         if isinstance(it, dict) and it.get('type') == 'tool_use' and it.get('name') in ('Agent', 'Task') and window:
                             inp = it.get('input') or {}
                             st = inp.get('subagent_type') or 'general-purpose'
-                            calls[it.get('id')] = {'ts': ts[:16], 'session': str(f), 'window': window, 'project': proj, 'type': st, 'model_asked': inp.get('model'),
+                            calls[it.get('id')] = {'ts': ts, 'session': str(f), 'window': window, 'project': proj, 'type': st, 'model_asked': inp.get('model'),
                                                    'description': (inp.get('description') or '')[:60], 'prompt_chars': len(inp.get('prompt') or ''),
                                                    'prompt_text': (inp.get('prompt') or '')[:2000],
                                                    'class': classify(st, inp.get('prompt'))}

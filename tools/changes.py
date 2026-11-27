@@ -1,6 +1,6 @@
 """The change log of this machine: when a routing change was made here, so the widget can measure what
 the transcripts saved after it (tools/status.py, realized_savings). One JSON object per line, UTC to
-the minute, in <CLAUDE_CONFIG_DIR or ~/.claude>/model-router/changes.jsonl: never in the repository.
+the second (to the minute before 0.33.0; consumption.ts_key reads both), in <CLAUDE_CONFIG_DIR or ~/.claude>/model-router/changes.jsonl: never in the repository.
 
   python3 tools/changes.py add <kind> <detail...> [--projected DOLLARS]   kinds: apply, revert, routing, mark
   python3 tools/changes.py list
@@ -32,7 +32,7 @@ def read():
 
 def add(kind, detail, projected=None):
     LOG.parent.mkdir(parents=True, exist_ok=True)
-    e = {'at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), 'kind': kind, 'detail': detail}
+    e = {'at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'kind': kind, 'detail': detail}
     if projected is not None:
         e['projected'] = round(float(projected), 2)
     with LOG.open('a', encoding='utf-8') as f:

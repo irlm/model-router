@@ -873,18 +873,19 @@ def realized_savings(usage, events, families):
 
     # The baseline: everything before the first change. Each window is also measured against it, so the latest
     # window's baseline figures are what all the changes did together, while 'before' is the stretch just before.
-    first = events[0]['at'][:16]
-    base_calls = {cls: side([c for c in calls if c['class'] == cls and c['ts'] < first]) for cls in {c['class'] for c in calls}}
+    key = consumption.ts_key
+    first = key(events[0]['at'])
+    base_calls = {cls: side([c for c in calls if c['class'] == cls and key(c['ts']) < first]) for cls in {c['class'] for c in calls}}
     base_main = per_msg(segs[0])
     base_top = top_pair(segs[0])
     windows = []
     for i, ev in enumerate(events):
-        at, prev = ev['at'][:16], events[i - 1]['at'][:16] if i else ''
+        at, prev = key(ev['at']), key(events[i - 1]['at']) if i else ''
         nxt = events[i + 1]['at'] if i + 1 < len(events) else None
         classes = []
         for cls in sorted({c['class'] for c in calls}):
-            before_calls = [c for c in calls if c['class'] == cls and prev <= c['ts'] < at]
-            after_calls = [c for c in calls if c['class'] == cls and c['ts'] >= at and (nxt is None or c['ts'] < nxt[:16])]
+            before_calls = [c for c in calls if c['class'] == cls and prev <= key(c['ts']) < at]
+            after_calls = [c for c in calls if c['class'] == cls and key(c['ts']) >= at and (nxt is None or key(c['ts']) < key(nxt))]
             before, after = side(before_calls), side(after_calls)
             if not after['n']:
                 continue

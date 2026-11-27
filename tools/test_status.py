@@ -735,7 +735,7 @@ class LeadingDashKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(routed_log, 'LOG', Path(d) / 'routed.jsonl'), contextlib.redirect_stdout(io.StringIO()):
             routed_log.main(['add', 'find_feature', 'Explore', 'inherit', 'haiku low', 'auto', '--project=-Users-me-proj'])
             self.assertEqual(routed_log.read()[0]['project'], '-Users-me-proj')
-            with self.assertRaises(SystemExit):                                              # the old shape: argparse takes the key for an option
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):   # the old shape: argparse takes the key for an option (its usage text stays off the console)
                 routed_log.main(['add', 'find_feature', 'Explore', 'inherit', 'haiku low', 'auto', '--project', '-Users-me-proj'])
 
     def test_overrides_set_and_clear_take_a_dashed_project_key_after_double_dash(self):

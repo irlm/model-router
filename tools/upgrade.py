@@ -91,10 +91,16 @@ def published_version(git):
     return '.'.join(str(x) for x in max(versions)), None
 
 
+def version_key(v):
+    """A sortable key for 'X.Y.Z' with an optional pre-release tag ('0.33.0-rc1' sorts before '0.33.0'); None is older than anything."""
+    core, _, pre = (v or '0').partition('-')
+    nums = tuple(int(x) for x in re.findall(r'\d+', core))
+    return (nums, 0 if pre else 1, tuple(int(x) for x in re.findall(r'\d+', pre)))
+
+
 def newer(a, b):
-    """a is a newer version than b (dotted numbers; None is older than anything)."""
-    key = lambda v: tuple(int(x) for x in re.findall(r'\d+', v or '0'))  # noqa: E731
-    return key(a) > key(b)
+    """a is a newer version than b."""
+    return version_key(a) > version_key(b)
 
 
 def check(git, fresh=False):

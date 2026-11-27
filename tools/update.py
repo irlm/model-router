@@ -17,6 +17,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE / 'tools'))
+import status  # noqa: E402  (REGRESS_NAME: the ledger's file naming)
+
+
+def newest_regress(paths):
+    """The newest ledger/regress-<date>-claude-<version>[-rN].md among PATHS by date, then run number, then version: a glob's
+    order is the file system's, and '-r2.md' sorts before '.md' by name."""
+    def key(p):
+        m = status.REGRESS_NAME.match(p.name)
+        return (m.group(1), int(m.group(3) or 1), m.group(2)) if m else ('', 0, p.name)
+    return max(paths, key=key)
 import status  # noqa: E402
 
 
@@ -50,7 +60,7 @@ def main():
     new = [p for p in HERE.glob('ledger/regress-*.md') if p.stat().st_mtime >= t0]
     if r.returncode != 0 or not new:
         sys.exit(f'regress.py exit {r.returncode}, new entries: {[p.name for p in new]}')
-    entry = new[-1]
+    entry = newest_regress(new)
     print()
     text = entry.read_text(encoding='utf-8')
     print(text)

@@ -55,5 +55,40 @@ class StreamedMessage(unittest.TestCase):
         self.assertAlmostEqual(u['main']['total'], round((1000 * 2 + 120 * 10 + 2000 * 0.1) / 1e6, 2), 2)
 
 
+class SmallTools(unittest.TestCase):
+    def test_a_release_candidate_is_not_newer_than_its_release(self):
+        import upgrade
+        self.assertFalse(upgrade.newer('0.32.0-rc1', '0.32.0'))
+        self.assertTrue(upgrade.newer('0.32.0', '0.32.0-rc1'))
+        self.assertTrue(upgrade.newer('0.33.0', '0.32.0'))
+        self.assertFalse(upgrade.newer('0.32.0', '0.32.0'))
+        self.assertTrue(upgrade.newer('0.32.0', None))
+
+    def test_the_newest_regress_entry_is_by_date_and_run_not_by_glob_order(self):
+        import update
+        names = ['regress-2026-11-21-claude-2.1.330.md', 'regress-2026-11-20-claude-2.1.329.md', 'regress-2026-11-21-claude-2.1.330-r2.md', 'regress-2026-11-17-claude-2.1.327-r2.md']
+        for order in (names, names[::-1], names[1:] + names[:1]):
+            self.assertEqual(update.newest_regress([Path(n) for n in order]).name, 'regress-2026-11-21-claude-2.1.330-r2.md')
+
+    def test_usage_scan_labels_an_unpriced_model_and_counts_a_message_once(self):
+        import datetime, json, tempfile
+        import usage_scan
+        ts = datetime.datetime(2026, 11, 2, 10, 0, tzinfo=datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
+        with tempfile.TemporaryDirectory() as d:
+            proj = Path(d) / '-Users-me-proj'; proj.mkdir()
+            usage = {'input_tokens': 1000, 'output_tokens': 10, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}
+            rows = [{'type': 'assistant', 'timestamp': ts, 'message': {'id': 'm1', 'model': 'claude-unknown-9', 'content': [], 'usage': usage}},
+                    {'type': 'assistant', 'timestamp': ts, 'message': {'id': 'm1', 'model': 'claude-unknown-9', 'content': [], 'usage': usage}},
+                    {'type': 'assistant', 'timestamp': ts, 'message': {'id': 'm2', 'model': 'claude-haiku-5-5', 'content': [], 'usage': usage}}]
+            (proj / 's.jsonl').write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
+            s = usage_scan.scan(Path(d), ())
+        keys = {k[3]: k for k in s['tok']}
+        self.assertIn('claude-unknown-9 (no price)', keys)
+        self.assertEqual(s['msgs'][keys['claude-unknown-9 (no price)']], 1)
+        self.assertEqual(s['tok'][keys['claude-unknown-9 (no price)']]['input_tokens'], 1000)
+        self.assertEqual(s['cost'][keys['claude-unknown-9 (no price)']], 0)
+        self.assertGreater(s['cost'][keys['claude-haiku-5-5']], 0)
+
+
 if __name__ == '__main__':
     unittest.main()

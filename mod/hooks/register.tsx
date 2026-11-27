@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 
-import type { Job, Live, MainLive, RateLimit, Realized, RealizedMainSide, RealizedSide, Routed, RunningAgent, Status, StatusJson, Switch, Turn, Recent, RunEvent, RunMeta, SavedRun } from '../types'
+import type { CatalogPrice, Job, Live, MainLive, RateLimit, Realized, RealizedMainSide, RealizedSide, Routed, RunningAgent, Status, StatusJson, Switch, Turn, Recent, RunEvent, RunMeta, SavedRun } from '../types'
 
 type Dollar = Parameters<Hook<'session.start'>>[0]
 type RoutingMode = 'ask' | 'auto' | 'shadow' | 'off'
@@ -500,7 +500,6 @@ const STOP = new Set(['that', 'this', 'with', 'from', 'have', 'what', 'when', 't
   'other', 'which', 'while', 'where', 'does', 'done', 'doing', 'after', 'before', 'again', 'still', 'please', 'lets', 'check', 'look', 'think', 'maybe'])
 const WORDS = /[a-z]{4,}/g
 const TICKETS = /\b[A-Z][A-Z0-9]+-\d+\b|#\d{2,}|\bissues?\s+\d+/g
-const CACHE_READ: Record<string, number> = { 'fable-5-2': 0.2, fable: 0.25, opus: 0.2, sonnet: 0.1, haiku: 0.01 }   // a longer key first: 'fable' would match 5.2 too   // $ per million tokens, catalog cache-read prices
 const PREFIX_TOKENS = 23000   // what a fresh session re-reads per turn here (results/prefix)
 const vocab = new Set<string>()
 const ticketsSeen = new Set<string>()
@@ -511,14 +510,25 @@ let driftOff = false
 let pendingCompact: string | null = null
 const wordsOf = (t: string) => new Set((t.toLowerCase().match(WORDS) ?? []).filter(w => !STOP.has(w)))
 const ticketsOf = (t: string) => new Set((t.match(TICKETS) ?? []).map(x => x.toUpperCase().replace(/\s+/g, ' ')))
-const cacheRate = (model: string): number => CACHE_READ[Object.keys(CACHE_READ).find(k => model.toLowerCase().includes(k)) ?? 'opus'] ?? 0.2
-/** $ per million tokens by model family, catalog/models.json: input, output, cache read, cache write at the 1h multiplier (2x input), what a session on a subscription's cache pays. */
+const cacheRate = (model: string): number => priceOf(model).read
+type Price = { in: number; out: number; read: number; write: number; exact: boolean }
+/** The catalog's rates per model id, from the status JSON (tools/status.py catalog_prices); empty until the first read. */
+let pricesNow: Record<string, CatalogPrice> = {}
+/** $ per million tokens by model family: the fallback for an id the catalog does not carry (cache write at the 1h multiplier, 2x input). */
 const PRICES: Record<string, { in: number; out: number; read: number; write: number }> = {
   'fable-5-2': { in: 8, out: 40, read: 0.2, write: 16 },   // Fable 5.2 (verified 2026-11-17 on Anthropic's pricing page); the key before 'fable', which 5.2's id also contains
   fable: { in: 10, out: 50, read: 0.25, write: 20 }, opus: { in: 4, out: 20, read: 0.2, write: 8 },
   sonnet: { in: 2, out: 10, read: 0.1, write: 4 }, haiku: { in: 0.1, out: 0.5, read: 0.01, write: 0.2 },
 }
-const priceOf = (model: string) => PRICES[Object.keys(PRICES).find(k => model.toLowerCase().includes(k)) ?? 'opus'] ?? PRICES.opus!
+/** The rates of a model id: the catalog's by exact id, else the catalog's for the longest id this one extends (a dated
+ * variant), else the family table, marked inexact. Cache writes at the 1h multiplier: the engine's usage has no 5m/1h split. */
+const priceOf = (model: string): Price => {
+  const m = model.toLowerCase()
+  const key = pricesNow[m] ? m : Object.keys(pricesNow).filter(k => m.startsWith(k)).sort((a, b) => b.length - a.length)[0]
+  if (key) { const c = pricesNow[key]!; return { in: c.in, out: c.out, read: c.read, write: c.write_1h, exact: key === m } }
+  const fam = PRICES[Object.keys(PRICES).find(k => m.includes(k)) ?? 'opus'] ?? PRICES.opus!
+  return { ...fam, exact: false }
+}
 type Tokens = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }
 const turnCost = (u: Tokens & { model: string }) => {
   const pr = priceOf(u.model)
@@ -1165,6 +1175,7 @@ async function refresh($: Dollar, fetch = false) {
     if (r.exitCode !== 0) throw new Error(`status.py exit ${r.exitCode}: ${r.stderr.trim().split('\n').pop() ?? ''}`)
     const json = JSON.parse(r.stdout) as StatusJson
     familiesNow = json.families ?? []
+    pricesNow = Object.fromEntries(Object.entries(json.catalog?.prices ?? {}).map(([k, v]) => [k.toLowerCase(), v]))
     const rateLimits = await readLimits($)
     await update($, status, () => ({ at, json, error: null, rateLimits, where }))
     const ctx = await contextTokens($)

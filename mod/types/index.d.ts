@@ -15,6 +15,8 @@ export type Family = {
 
 export type RoutedAgent = { file: string; name?: string; want: string; have: string | null; state: 'applied' | 'drifted' | 'missing' | 'absent' }
 
+export type CatalogPrice = { in: number; out: number; read: number; write_5m: number; write_1h: number }
+
 export type StatusJson = {
   at: string
   platform: string
@@ -23,7 +25,8 @@ export type StatusJson = {
   routing: { version: number; decided: string }
   families: Family[]
   agents: { files: number; unused: number; routed: RoutedAgent[] }
-  catalog: { verified_oldest: string | null; age_days: number | null }
+  /** catalog/models.json rates per Anthropic model id, $ per million tokens; the widget prices tokens from this by exact id */
+  catalog: { verified_oldest: string | null; age_days: number | null; prices?: Record<string, CatalogPrice> }
   /** the checkout's widget version (mod/.claude-plugin/plugin.json) and whether tag v<version> exists */
   widget?: { version: string | null; tagged: boolean | null }
   ledger: { usage_last: string | null; regress_last: { date: string | null; claude: string | null } | null }

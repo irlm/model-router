@@ -297,6 +297,22 @@ def timer_state():
     return {'kind': 'systemd', 'installed': True, 'next': ' '.join(cols[:4])}
 
 
+def catalog_prices(catalog):
+    """The catalog's rates per Anthropic model id, $ per million tokens, for the widget: input, output, cache read (the
+    published rule, in * 0.1, where the catalog has not verified it), cache write at the 5m and the 1h multiplier. The widget
+    prices a session's tokens from this by exact id, so a new generation (opus-5, haiku-4-5) is never priced as its tier."""
+    out = {}
+    for mid, m in catalog['models'].items():
+        if m.get('provider') != 'anthropic':
+            continue
+        r = price.rates(m)
+        if r is None:
+            continue
+        out[mid] = {'in': round(r['in'] * 1e6, 4), 'out': round(r['out'] * 1e6, 4), 'read': round(r['cache_read'] * 1e6, 4),
+                    'write_5m': round(r['write_5m'] * 1e6, 4), 'write_1h': round(r['write_1h'] * 1e6, 4)}
+    return out
+
+
 def tier_of(model_id):
     """'haiku', 'sonnet', 'opus' or 'fable' from a model id of any version ('claude-fable-5-2'), '' for anything else."""
     m = (model_id or '').lower()
@@ -1005,7 +1021,8 @@ def collect(fetch=False):
             'python': sys.version.split()[0], 'claude': version, 'repo': git,
             'routing': {'version': routing.get('version'), 'decided': routing.get('decided')},
             'families': families, 'agents': agents, 'widget': {'version': wv, 'tagged': tagged}, 'install': install,
-            'catalog': {'verified_oldest': oldest, 'age_days': age, 'models': models, 'fees_verified': (catalog.get('fees') or {}).get('verified')},
+            'catalog': {'verified_oldest': oldest, 'age_days': age, 'models': models, 'prices': catalog_prices(catalog),
+                        'fees_verified': (catalog.get('fees') or {}).get('verified')},
             'ledger': {'usage_last': last_usage(), 'regress_last': reg}, 'timer': timer, 'advice': advice,
             'usage': {'days': usage['days'], 'since': usage['since'], 'main_total': usage['main']['total'], 'main_out_cost': usage['main']['out_cost'],
                       'main_rows': [{k: r[k] for k in ('model', 'effort', 'msgs', 'cost', 'out_cost')} for r in usage['main']['rows'] if r['cost'] >= 0.5 or r['model'].endswith('(no price)')],

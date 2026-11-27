@@ -23,7 +23,7 @@ import decide  # noqa: E402
 import overrides  # noqa: E402
 
 
-TIER_RANK = {'haiku': 0, 'sonnet': 1, 'opus': 2, 'fable': 3}
+TIER_RANK = status.TIER_RANK
 
 
 def decisions(routing):

@@ -93,5 +93,41 @@ class UnmatchedCalls(unittest.TestCase):
         self.assertIn('($2.00,', out['lookups']['title'])
 
 
+class EscalationRung(unittest.TestCase):
+    def cell(self, n, s, cps):
+        return {'n': n, 'success': s, 'not_model': 0, 'cost_per_success': cps}
+
+    def family(self, default, cells, step_up=None):
+        return {'default': {'model': default, 'effort': 'low'}, 'requires': [], 'step_up': step_up,
+                'decided': {'evidence': cells}}
+
+    def test_a_step_up_without_its_twenty_trials_falls_through_to_the_evidence(self):
+        cells = {'claude-haiku-5-5 low': self.cell(100, 99, 0.005), 'claude-sonnet-5-5 low': self.cell(12, 12, 0.1), 'claude-opus-5-5 low': self.cell(40, 40, 0.2)}
+        rf = self.family('haiku', cells, step_up={'model': 'sonnet', 'effort': 'low', 'cost_per_success': 0.1})
+        rung = status.escalation_rung(rf)
+        self.assertEqual((rung['model'], rung['model_id'], rung['effort']), ('opus', 'claude-opus-5-5', 'low'))   # sonnet has 12 trials: the evidence rule picks the next cheapest with twenty
+
+    def test_a_step_up_with_its_trials_is_kept(self):
+        cells = {'claude-haiku-5-5 low': self.cell(100, 99, 0.005), 'claude-sonnet-5-5 low': self.cell(26, 26, 0.1)}
+        rf = self.family('haiku', cells, step_up={'model': 'sonnet', 'effort': 'low', 'cost_per_success': 0.1})
+        self.assertEqual(status.escalation_rung(rf)['model'], 'sonnet')
+
+    def test_a_rung_is_a_stronger_model(self):
+        cells = {'claude-sonnet-5-5 low': self.cell(30, 30, 0.1), 'claude-haiku-5-5 low': self.cell(40, 40, 0.005)}
+        self.assertIsNone(status.escalation_rung(self.family('sonnet', cells)))   # haiku clears the rate but is not an escalation
+
+    def test_the_rung_names_the_alias_the_widget_spawns_with_and_the_catalog_id(self):
+        cells = {'claude-haiku-5-5 low': self.cell(100, 99, 0.005), 'claude-sonnet-5-5 low': self.cell(26, 26, 0.1)}
+        rung = status.escalation_rung(self.family('haiku', cells))
+        self.assertEqual((rung['model'], rung['model_id']), ('sonnet', 'claude-sonnet-5-5'))
+
+    def test_todays_routing_keeps_its_rungs(self):
+        import json
+        r = json.load(open(Path(__file__).resolve().parent.parent / 'routing.json'))
+        rungs = {f: (lambda x: x and x['model_id'])(status.escalation_rung(rf)) for f, rf in r['families'].items()}
+        self.assertEqual({f for f, m in rungs.items() if m == 'claude-sonnet-5-5'}, {'find_feature', 'fix_bug', 'write_tests', 'repo_fix', 'web_research'})
+        self.assertIsNone(rungs['browser_flow']); self.assertIsNone(rungs['research_synthesis'])
+
+
 if __name__ == '__main__':
     unittest.main()

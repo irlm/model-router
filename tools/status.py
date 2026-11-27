@@ -369,13 +369,14 @@ def prefix_cost_share(call):
     return min(1.0, read * r['cache_read'] / cost)
 
 
+TIER_RANK = {'haiku': 0, 'sonnet': 1, 'opus': 2, 'fable': 3}   # the Claude tiers, cheapest first
+
+
 def escalation_rung(rf):
-    """Where a family's escalation goes before "as asked": routing.json's step_up when it has one, else the cheapest other Claude
-    model whose evidence cell (same variant) clears the decided bar: a different model is the point of a rung, not a higher rate.
-    None when nothing else clears the bar."""
-    su = rf.get('step_up') or {}
-    if su.get('model') and su.get('effort'):
-        return {'model': su['model'], 'effort': su['effort'], 'rate': (rf.get('evidence') or {}).get(f"{su['model']} {su['effort']}"), 'cost_per_success': su.get('cost_per_success'), 'why': 'step_up in routing.json'}
+    """Where a family's escalation goes before "as asked": routing.json's step_up when its evidence cell (same variant) has the
+    twenty trials and the default's rate, else the cheapest stronger Claude model whose cell does: a different, bigger model is
+    the point of a rung, not a higher rate. None when nothing clears the bar. `model` is the alias the widget spawns with,
+    `model_id` the catalog id."""
     d = rf.get('default') or {}
     variant, dev = evidence_of(rf)
     dn = dev.get('n', 0) - dev.get('not_model', 0) if dev else 0
@@ -384,18 +385,33 @@ def escalation_rung(rf):
     # The default's own rate, less the decision margin: a rung is for the task the default just failed, so a candidate at the same
     # measured rate on another model is what is wanted; the Wilson bar would refuse a 26/26 cell against a 76/78 one for its n alone.
     floor = dev.get('success', 0) / dn - RUNG_MARGIN
+    cells = (rf.get('decided') or {}).get('evidence') or {}
+
+    def clears(mid, eff):
+        ev = cells.get(f"{mid} {eff}{'+' + variant if variant else ''}") or {}
+        n = ev.get('n', 0) - ev.get('not_model', 0)
+        return ev if n >= RUNG_MIN_N and ev.get('success', 0) / n >= floor else None
+
+    def rung(mid, eff, ev, why):
+        n = ev.get('n', 0) - ev.get('not_model', 0)
+        return {'model': decide.ALIAS.get(mid, mid), 'model_id': mid, 'effort': eff, 'rate': f"{ev.get('success', 0)}/{n}", 'cost_per_success': ev.get('cost_per_success'), 'why': why}
+
+    su = rf.get('step_up') or {}
+    if su.get('model') and su.get('effort'):
+        ev = clears(decide.model_id(su['model']), su['effort'])
+        if ev:
+            return rung(decide.model_id(su['model']), su['effort'], ev, 'step_up in routing.json')
+    default_rank = TIER_RANK.get(tier_of(decide.model_id(d['model'])), -1)
     best = None
-    for key, ev in ((rf.get('decided') or {}).get('evidence') or {}).items():
+    for key, ev in cells.items():
         mid, _, rest = key.partition(' ')
         eff, _, var = rest.partition('+')
-        if not mid.startswith('claude-') or decide.ALIAS.get(mid, mid) == d['model'] or var != variant or ev.get('cost_per_success') is None:
+        if not mid.startswith('claude-') or var != variant or ev.get('cost_per_success') is None:
             continue
-        n = ev.get('n', 0) - ev.get('not_model', 0)
-        if n < RUNG_MIN_N or ev.get('success', 0) / n < floor:
+        if TIER_RANK.get(tier_of(mid), -1) <= default_rank or not clears(mid, eff):
             continue
         if best is None or ev['cost_per_success'] < best['cost_per_success']:
-            best = {'model': decide.ALIAS.get(mid, mid), 'effort': eff, 'rate': f"{ev.get('success', 0)}/{n}", 'cost_per_success': ev['cost_per_success'],
-                    'why': f"the cheapest other model at the default's rate ({floor + RUNG_MARGIN:.3f}) or above, {RUNG_MIN_N}+ trials"}
+            best = rung(mid, eff, ev, f"the cheapest stronger model at the default's rate ({floor + RUNG_MARGIN:.3f}) or above, {RUNG_MIN_N}+ trials")
     return best
 
 

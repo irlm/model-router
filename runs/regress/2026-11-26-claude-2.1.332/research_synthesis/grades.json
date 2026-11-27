@@ -1,0 +1,26 @@
+{
+ "claude-sonnet-5-5 / low / 1 / rs-01": {
+  "detail": "460 words, 3/3 sourced",
+  "outcome": "correct"
+ },
+ "claude-sonnet-5-5 / low / 1 / rs-02": {
+  "detail": "375 words, 3/3 sourced",
+  "outcome": "correct"
+ },
+ "claude-sonnet-5-5 / low / 1 / rs-03": {
+  "detail": "369 words, 3/3 sourced",
+  "outcome": "correct"
+ },
+ "claude-sonnet-5-5 / low / 1 / rs-04": {
+  "detail": "462 words, 3/3 sourced",
+  "outcome": "correct"
+ },
+ "claude-sonnet-5-5 / low / 1 / rs-05": {
+  "detail": "2/3 right; 1: wrong ('1800 s on demand (5400 s for async and m')",
+  "outcome": "partial"
+ },
+ "claude-sonnet-5-5 / low / 1 / rs-06": {
+  "detail": "466 words, 3/3 sourced",
+  "outcome": "correct"
+ }
+}

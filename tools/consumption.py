@@ -33,28 +33,54 @@ BENCH = local.skip_projects()   # benchmark sessions on this machine (local/conf
 AGENT_IDS = (re.compile(r'agentId\\?":\\?"([0-9a-f]{12,24})'), re.compile(r'\b([0-9a-f]{15,24}) \(internal ID'))
 TOKENS = ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
 
-LOOKUP = ('what is the', 'which version', 'latest version', 'look up', 'find out', 'check the docs', 'default value',
-          'release date', 'is it supported', 'what does the doc', 'current version', 'find the url')
+LOOKUP = ('what is the', 'which version', 'latest version', 'look up', 'find out', 'check the docs', 'docs for', 'default value',
+          'release date', 'which release', 'when was', 'released', 'is it supported', 'what does the doc', 'current version', 'find the url')
 # 'a report', not 'report': "report the failures" is what every command-running prompt says.
 SYNTHESIS = ('research', 'compare', 'comparison', 'a report', 'the report', 'report on', 'compile', 'deep dive', 'survey', 'landscape', 'fact-dense',
              'summarize the', 'write up', 'notes that let')
-CODE = ('fix', 'implement', 'refactor', 'write tests', 'bug', 'add a', 'change the', 'migrate', 'failing test')
+CODE = ('fix', 'implement', 'refactor', 'write tests', 'write a test', 'write a unit test', 'add a test', 'bug', 'add a', 'change the', 'migrate',
+        'upgrade', 'failing test')
 # A prompt that runs a test command is not a research note, whatever else it says (the widget's RUNNER list).
 RUNNER = ('failing test', 'test command', 'run the tests', 'run the test', 'npm test', 'vitest', 'pytest', 'cargo test', 'go test',
           'make test', 'tests pass', 'test passes', 'the suite')
 # A prompt that delegates (the Agent tool, subagents) is an orchestrator: never a measured family, as in the widget.
 ORCHESTRATE = ('agent tool', 'subagent', 'sub-agent', 'launch, in parallel', 'spawn a')
-# A short question about the code in front of the model (a crash, a trace, a file) is not a fact lookup for the Web Researcher
-CODEREF = ('crash', 'stack trace', 'traceback', 'this repo', 'the repo', 'this code', 'the codebase', 'in the code', 'this function', 'the function', 'this file')
-FILE_RE = re.compile(r'\b[\w-]+\.(?:c|h|cc|cpp|py|ts|tsx|js|jsx|go|rs|java|rb|json|ya?ml|toml)\b')
+# A short question about the code in front of the model (a crash, a trace, a file, the project itself) is not a fact lookup for the Web Researcher
+CODEREF = ('crash', 'stack trace', 'traceback', 'this repo', 'the repo', 'this code', 'the codebase', 'in the code', 'this function', 'the function', 'this file',
+           'we use', 'this project', 'this monorepo', 'our own', 'in apps/')
+FILE_RE = re.compile(r'\b[\w-]+\.(?:c|h|cc|cpp|py|ts|tsx|js|jsx|go|rs|java|rb|json|ya?ml|toml|md|sh|txt|php)\b')
 BROWSER = ('in the browser', 'chrome', 'web page', 'the page at', 'fill the form', 'fill in the form', 'click', 'sign in', 'log in',
            'navigate to', 'open http', 'checklist', 'pass/fail')   # the same list the widget's router uses
+# The risk floor: a fix or a browser flow that names one of these runs as asked, whatever family it reads as (the widget's RISK list).
+RISK = ('auth', 'authentication', 'authorization', 'oauth', 'password', 'secret', 'credential', 'payment', 'billing', 'invoice', 'migration',
+        'drop table', 'rm -rf', 'force push', '--force', 'production', 'deploy', 'deployment', 'terraform', 'kubectl', 'wipe', 'delete all')
+FLOORED = frozenset({'repo_fix', 'browser_flow'})
+
+
+def _phrase_re(words):
+    """One pattern for a phrase list: each phrase whole (not inside another word: 'fix' is not in 'prefix', 'log in' not in
+    'changelog in', 'auth' not in 'author') but with its plain inflections ('payments', 'clicked', 'https'). Letters and digits
+    bound a word; punctuation does not, so '--force' and 'rm -rf' match as written."""
+    alt = '|'.join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+    return re.compile(r'(?<![a-z0-9])(?:' + alt + r')(?:s|es|ed|d|ing)?(?![a-z0-9])')
+
+
+_RES = {}
+
+
+def _hits(words, p):
+    """The phrases of WORDS that occur whole in the lower-cased prompt P, in list order."""
+    key = id(words)
+    if key not in _RES:
+        _RES[key] = {w: _phrase_re((w,)) for w in words}
+    return [w for w, rx in _RES[key].items() if rx.search(p)]
 
 
 def classify(subagent_type, prompt):
     """The kind of work an Agent call is, by agent type first, then by its prompt. code-explore, fact-lookup
     and browser-flow are measured families (tools/status.py CLASS_FAMILY); the rest are not, and no suggestion
-    downgrades them."""
+    downgrades them. A code word anywhere makes the call a code change before the lookup and browser rules look at it:
+    a wrong fact-lookup or browser-flow goes to haiku, a wrong code-change goes nowhere."""
     p = (prompt or '').lower()
     t = (subagent_type or '').lower()
     if subagent_type == 'Web Researcher':
@@ -68,17 +94,26 @@ def classify(subagent_type, prompt):
         return 'browser-flow'
     if 'review' in t:
         return 'code-review'
-    if any(k in p for k in ORCHESTRATE):
+    if _hits(ORCHESTRATE, p):
         return 'other'
-    if sum(k in p for k in BROWSER) >= 2:
-        return 'browser-flow'
-    if len(p) < 900 and any(k in p for k in LOOKUP) and not any(k in p for k in CODEREF) and not FILE_RE.search(p):
-        return 'fact-lookup'
-    if any(k in p for k in SYNTHESIS) and not any(k in p for k in RUNNER) and not any(k in p for k in CODE):
-        return 'research-synthesis'   # a test run or a code change is not a research note, as in the widget's matchFamily
-    if any(k in p for k in CODE):
+    if _hits(CODE, p):
         return 'code-change'
+    if len(_hits(BROWSER, p)) >= 2:
+        return 'browser-flow'
+    if len(p) < 900 and _hits(LOOKUP, p) and not _hits(CODEREF, p) and not FILE_RE.search(p):
+        return 'fact-lookup'
+    if _hits(SYNTHESIS, p) and not _hits(RUNNER, p):
+        return 'research-synthesis'   # a test run is not a research note, as in the widget's matchFamily
     return 'other'
+
+
+def floor_word(prompt, family):
+    """The risk word that holds a call of a floored family (repo_fix, browser_flow) as asked, or None: the phrase from RISK as
+    listed ('payment' for "payments"), so the log and the widget name the same word."""
+    if family not in FLOORED:
+        return None
+    hits = _hits(RISK, (prompt or '').lower())
+    return hits[0] if hits else None
 
 
 WORD = re.compile(r'[a-z]{4,}')

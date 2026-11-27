@@ -8,7 +8,9 @@ under it (Claude Code reads those too), and written where it is.
 A file you do not have is absent and skipped, unless the repository ships it
 as a template in agents/ (web-researcher.md): then it is installed first.
 `--revert` removes the two keys and the paragraph (no agent file had either
-key before routing v1, verified 2026-10-30 over 184 files).
+key before routing v1, verified 2026-10-30 over 184 files). A file that is not
+an agent file as Claude Code reads it (no frontmatter, an unterminated one, not
+UTF-8) is skipped and named; the rest are written; the exit code is 1 then.
 
 Usage: python3 apply_agents.py [--agents-dir ~/.claude/agents] [--revert] [--dry-run]
 """
@@ -29,9 +31,11 @@ MARK = '<!-- model-router -->'
 
 
 def rewrite(text, model, effort, revert, instruction=None):
-    lines = text.split('\n')
+    lines = text.lstrip('\ufeff').split('\n')   # a BOM (a Windows editor's) is not part of the fence
     if lines[0] != '---':
         raise ValueError('no frontmatter')
+    if '---' not in lines[1:]:
+        raise ValueError('unterminated frontmatter')
     end = lines.index('---', 1)
     front = [l for l in lines[1:end] if not l.startswith(KEYS)]
     body = lines[end + 1:]
@@ -49,21 +53,26 @@ def rewrite(text, model, effort, revert, instruction=None):
     return '\n'.join(['---', *front, '---', *body])
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--agents-dir', type=Path, default=claude_home.agents_dir())
     ap.add_argument('--routing', type=Path, default=HERE / 'routing.json')
     ap.add_argument('--revert', action='store_true')
     ap.add_argument('--dry-run', action='store_true')
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     agents = json.loads(args.routing.read_text(encoding='utf-8'))['agents']
     done = []
     absent = []
+    skipped = []
     for name, route in agents.items():
         path = agent_files.locate(args.agents_dir, name)   # at the top of the folder, or in a folder under it
         install = False
         if path is not None:
-            before = path.read_text(encoding='utf-8')
+            try:
+                before = path.read_text(encoding='utf-8')
+            except (OSError, UnicodeDecodeError) as e:
+                skipped.append(name); print(f'skipped {name}: {e}')
+                continue
         elif args.revert or not (TEMPLATES / name).exists():
             absent.append(name)
             continue
@@ -71,7 +80,11 @@ def main():
             path = args.agents_dir / name
             before = (TEMPLATES / name).read_text(encoding='utf-8')
             install = True
-        after = rewrite(before, route['model'], route['effort'], args.revert, route.get('instruction'))
+        try:
+            after = rewrite(before, route['model'], route['effort'], args.revert, route.get('instruction'))
+        except ValueError as e:   # a file that is not an agent file as Claude Code reads it: say so, go on with the rest
+            skipped.append(name); print(f'skipped {name}: {e}')
+            continue
         if install:
             state = 'would install' if args.dry_run else 'installed'
         else:
@@ -88,7 +101,8 @@ def main():
         # The change log: from now on the widget counts what the transcripts save (tools/changes.py).
         e = changes.add('revert' if args.revert else 'apply', 'agents: ' + ', '.join(done))
         print(f"change recorded at {e['at']}: the pane counts the saving from here")
+    return 1 if skipped else 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

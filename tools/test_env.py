@@ -25,5 +25,29 @@ class EnvAdvice(unittest.TestCase):
         self.assertEqual(status.env_advice({'CLAUDE_CODE_SUBAGENT_MODEL': 'haiku', 'HOME': '/x'}, {'permissions': {'allow': ['Agent(model:*)']}}), [])
 
 
+class ApplyAgentsOnBadFiles(unittest.TestCase):
+    def test_a_bom_is_stripped_an_unterminated_file_is_skipped_and_the_rest_are_written(self):
+        import contextlib, io, json, tempfile
+        from unittest import mock
+        import apply_agents
+        with tempfile.TemporaryDirectory() as d:
+            agents = Path(d) / 'agents'; agents.mkdir()
+            (agents / 'bom.md').write_text('\ufeff---\nname: Bom\ndescription: x\n---\n\nBody.\n', encoding='utf-8')
+            (agents / 'broken.md').write_text('---\nname: Broken\ndescription: x\n\nno closing fence\n', encoding='utf-8')
+            (agents / 'fine.md').write_text('---\nname: Fine\ndescription: x\n---\n\nBody.\n', encoding='utf-8')
+            routing = Path(d) / 'routing.json'
+            routing.write_text(json.dumps({'agents': {n: {'family': 'web_research', 'model': 'haiku', 'effort': 'low'} for n in ('bom.md', 'broken.md', 'fine.md')}}))
+            out = io.StringIO()
+            with mock.patch.object(apply_agents.changes, 'add', return_value={'at': 'now'}), mock.patch.object(apply_agents.agent_sources, 'note_written'), contextlib.redirect_stdout(out):
+                rc = apply_agents.main(['--agents-dir', str(agents), '--routing', str(routing)])
+            self.assertEqual(rc, 1)
+            self.assertIn('skipped broken.md', out.getvalue())
+            self.assertIn('model: haiku', (agents / 'fine.md').read_text(encoding='utf-8'))
+            bom = (agents / 'bom.md').read_text(encoding='utf-8')
+            self.assertTrue(bom.startswith('---\n'), 'the BOM is gone')
+            self.assertIn('effort: low', bom)
+            self.assertNotIn('model:', (agents / 'broken.md').read_text(encoding='utf-8'))
+
+
 if __name__ == '__main__':
     unittest.main()

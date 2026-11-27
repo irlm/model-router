@@ -1931,7 +1931,8 @@ export const register: Register = (on, options) => {
     const s = await read($, status)
     const f = m && s?.json ? s.json.families.find(x => x.name === m.family) : null
     const escalated = m ? escalationOf(await read($, live), m.family, began) : undefined
-    plans.set(e.turnId, { family: m?.family ?? null, effort: f?.effort && EFFORTS.has(f.effort) && !escalated ? f.effort : null, sessionEffort: '', applied: null, wouldApply: null, errors: 0, agentCalls: 0, routed: 0, gear: 'same' })
+    const held = m && s?.json ? blockedBy(s.json, '', e.text ?? '', m.family) : null   // the gate: a floored ask or a regressed family keeps the session's effort
+    plans.set(e.turnId, { family: m?.family ?? null, effort: f?.effort && EFFORTS.has(f.effort) && !escalated && !held ? f.effort : null, sessionEffort: '', applied: null, wouldApply: null, errors: 0, agentCalls: 0, routed: 0, gear: 'same' })
     return next(e)
   })
 
@@ -2037,11 +2038,16 @@ export const register: Register = (on, options) => {
     const fam = matchFamily(agent, e.prompt)?.family ?? null
     if (mode === 'shadow') {
       // Shadow mode: what auto would have done, logged and shown, nothing moved: the routing's effect on this machine before it is applied.
+      // A call the gate would hold (a floored ask, a regressed family) is a row too, so the floor's effect is visible in shadow.
       const c = s?.json ? decideCall(s.json, agent, e.prompt, e.model, e.effort, await $.session.model().catch(() => '')) : null
-      if (c && !c.floor) {
+      const b = s?.json && fam ? blockedBy(s.json, agent, e.prompt, fam) : null
+      const held = b && b.reason !== 'override' && s?.json?.families.find(x => x.name === fam)?.model ? b.reason : null
+      if ((c && !c.floor) || held) {
         const at0 = await $.clock.now(), run0 = currentRunId(await read($, live))
-        await update($, routed, r => [...r, { at: at0, agent, family: c.family, from: c.asked, to: `${c.model} ${c.effort}`, decision: 'shadow' as const, description: e.description, callId: e.tool_use_id, runId: run0 }].slice(-50))
-        await logRouted($, c.family, agent, c.asked, `${c.model} ${c.effort}`, 'shadow')
+        const asked0 = c?.asked ?? (e.model ? `${e.model} ${e.effort ?? '(default effort)'}` : (s?.json?.agents.routed.find(r => r.name === agent)?.have ?? 'inherit'))
+        const to = c && !c.floor ? `${c.model} ${c.effort}` : `as asked (${held})`
+        await update($, routed, r => [...r, { at: at0, agent, family: c?.family ?? fam ?? 'unmeasured', from: asked0, to, decision: 'shadow' as const, description: e.description, callId: e.tool_use_id, runId: run0 }].slice(-50))
+        await logRouted($, c?.family ?? fam ?? 'unmeasured', agent, asked0, to, 'shadow')
       }
       return next(e)
     }

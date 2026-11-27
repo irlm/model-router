@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { STATUS, RUN, CUSTOM_MOCKS, settled, spawnOf, spawnSeen } from './helpers'
+import { STATUS, RUN, CUSTOM_MOCKS, LIVE_MOCKS, drain, settled, spawnOf, spawnSeen } from './helpers'
 
 // repo_fix with a measured step up: an escalation from haiku goes to sonnet low first.
 const FIXES_SU = { name: 'repo_fix', model: 'haiku', effort: 'low', variant: 'vitest', rate: '72/72', cost_per_success: 0.0071, can_run: true, why: '', last_check: null,
@@ -149,5 +149,43 @@ test('the window is re-read before a hard-line decision, not only at refresh and
   const b = { ...a, tool_use_id: 'tu-b', description: 'draft the summary', prompt: 'Draft the summary of the sprint from the board.' }
   await $.tool.call(b).catch(() => undefined)
   expect(asked(seen)).toBe(true)
+  await settled()
+})
+
+test('shadow mode shows what the gate would hold: a floored fix and a regressed family read "as asked", not "would have been routed"', { options: { routing: 'shadow' } }, async ($, on) => {
+  const seen: Record<string, unknown>[] = []
+  const st = { ...STATUS, families: [...STATUS.families, { ...FIXES_SU }] }
+  CUSTOM_MOCKS(on, seen, st, { now: NOW })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  const risky = fix('tu-s1', 'Fix the failing test in the payments migration; run npm test until it passes.', 'fix the payments migration')
+  await $.tool.call(risky)
+  await $.agent.spawn(spawnOf(risky))
+  expect(spawnSeen(seen)?.model).toBeUndefined()
+  st.families[st.families.length - 1] = { ...FIXES_SU, last_check: { sample: '6', successes: '2', verdict: 'REGRESSED' } }
+  await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  const plain = fix('tu-s2', 'Fix the failing test in the lexer; run npm test until it passes.', 'fix the lexer test')
+  await $.tool.call(plain)
+  await $.agent.spawn(spawnOf(plain))
+  expect(spawnSeen(seen)?.model).toBeUndefined()
+  const { text } = await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  expect(text).toContain('inherit -> as asked (floor)  [repo_fix] shadow  fix the payments migration')
+  expect(text).toContain('inherit -> as asked (regressed)  [repo_fix] shadow  fix the lexer test')
+  await settled()
+})
+
+test('main-session effort auto obeys the gate: a floored fix keeps the session effort, a plain one runs at the measured effort', { options: { mainEffort: 'auto', routing: 'auto' } }, async ($, on) => {
+  const seen: Record<string, unknown>[] = []
+  const steps: unknown[] = []
+  LIVE_MOCKS(on, seen, steps, null, null, [FIXES_SU])
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  await $.turn.start({ text: 'Fix the failing test in the parser; run pytest until it passes.', turnId: 't1' })
+  await drain($.turn.step({ turnId: 't1', index: 0, model: 'claude-fable-5-1', effort: 'high', messageCount: 1 }))
+  expect(steps.at(-1)).toBe('low')                                         // the measured effort of repo_fix
+  await $.turn.complete({ answer: 'done', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer', usage: { model: 'claude-fable-5-1', input_tokens: 10, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })
+  await $.turn.start({ text: 'Fix the failing test in the payment migration; run pytest until it passes.', turnId: 't2' })
+  await drain($.turn.step({ turnId: 't2', index: 0, model: 'claude-fable-5-1', effort: 'high', messageCount: 1 }))
+  expect(steps.at(-1)).toBe('high')                                        // the floor: the session's own effort
   await settled()
 })

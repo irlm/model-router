@@ -89,14 +89,14 @@ export const spawnSeen = (seen: Record<string, unknown>[]) => seen.filter(x => x
 
 export const EXPLORE = { tool: 'Agent', tool_use_id: 'tu-explore', description: 'find the parser', prompt: 'Find where the config file is parsed and report the function.', subagent_type: 'Explore' } as const
 
-export const LIVE_MOCKS = (on: On, seen: Record<string, unknown>[], steps: unknown[], failing: string | null, runsJson: unknown[] | null = null) => {
+export const LIVE_MOCKS = (on: On, seen: Record<string, unknown>[], steps: unknown[], failing: string | null, runsJson: unknown[] | null = null, extraFamilies: unknown[] = []) => {
   on('command.register', () => ({ value: { command: 'router' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   mock.clock(on, { now: 1_762_000_000_000 })
   mock.env(on, { HOME: '/home/me' })
   on('fs.exists', () => ({ value: true }))
   // the status this machine would read: find_feature and fix_bug as the shared fixture, plus web_research decided at haiku low
-  const LIVE_STATUS = { ...STATUS, families: [...STATUS.families, { name: 'web_research', model: 'haiku', effort: 'low', variant: '', rate: '76/78', cost_per_success: 0.0197, can_run: true, why: '', last_check: null }] }
+  const LIVE_STATUS = { ...STATUS, families: [...STATUS.families, { name: 'web_research', model: 'haiku', effort: 'low', variant: '', rate: '76/78', cost_per_success: 0.0197, can_run: true, why: '', last_check: null }, ...extraFamilies] }
   on('process.run', (_, e) => ({ value: e.argv[1] === '--version' ? { ...ok, stdout: 'Python 3.13.0' } : e.argv[1] === 'tools/runs.py' ? { ...ok, stdout: e.argv.includes('--json') ? JSON.stringify(runsJson ?? []) : `${(runsJson ?? []).length} saved` } : { ...ok, stdout: JSON.stringify(LIVE_STATUS) } }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))

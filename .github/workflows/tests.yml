@@ -20,7 +20,7 @@ jobs:
       - name: Every script compiles
         run: python -m compileall -q tools bench catalog apply_agents.py regress.py report.py decide.py
       - name: Data side (classifier, suggestions, per-change savings)
-        run: python tools/test_status.py
+        run: python -m unittest discover -s tools -p 'test_*.py'
       - name: Runner command lines
         run: python bench/common/test_harness.py
 

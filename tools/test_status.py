@@ -956,9 +956,6 @@ class Upgrade(unittest.TestCase):
             self.assertIn('claude plugin marketplace add', out.getvalue())
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 
 class Replay(unittest.TestCase):
@@ -974,5 +971,8 @@ class Replay(unittest.TestCase):
         under = 2 * status.price_tokens(tok, 'claude-haiku-5-5')
         self.assertAlmostEqual(r['under'], round(under, 2), 2)
         self.assertAlmostEqual(r['saved'], round(1.01 - under, 2), 2)
-        self.assertIn('code-explore         claude-haiku-5-5 low', replay.text(r, 'x'))
+        self.assertIn('code-explore        claude-haiku-5-5 low', replay.text(r, 'x'))
         self.assertEqual(replay.decisions({'families': {'f': {'default': {'model': 'inherit'}}, 'g': {'default': {'model': 'sonnet', 'effort': 'low'}}}}), {'g': ('claude-sonnet-5-5', 'low')})
+
+if __name__ == '__main__':
+    unittest.main()

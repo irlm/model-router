@@ -183,7 +183,7 @@ type Line = { text: string; color?: string; bold?: boolean; dim?: boolean; wrap?
 const line = (text: string, style: Omit<Line, 'text'> = {}): Line => ({ text, ...style })
 const BLANK = line('')
 /** The version of this module as loaded (tools/release.py holds it to plugin.json); the checkout's version comes with the status. */
-const WIDGET_VERSION = '0.32.0'
+const WIDGET_VERSION = '0.33.0'
 /** Which widget runs: the loaded version, and a warning when the checkout already has another (a reload loads it). */
 const versionLines = (s: StatusJson | null, full: boolean): Line[] => {
   const have = s?.widget?.version ?? null
@@ -2052,7 +2052,7 @@ export const register: Register = (on, options) => {
       return next(e)
     }
     if (pressureHard > 0 || pressure > 0) await readLimits($)   // the window as it is now, not as it was at the last refresh: a turn of many calls can fill it
-    if (pressureHard > 0 && worstNow >= pressureHard && await runsUnmeasured($, s?.json, agent, e, fam)) {
+    if (pressureHard > 0 && worstNow >= pressureHard && await runsUnmeasured($, s?.json ?? undefined, agent, e, fam)) {
       // The hard line: a window nearly out, and a call nothing routes (no decided family covers it, its family is REGRESSED, no
       // override names it, its file does not pin haiku) would run on the session model. Ask (ask mode), or say so once (auto);
       // nothing unmeasured is ever moved down, and a skipped call tells the main model to go on without it.

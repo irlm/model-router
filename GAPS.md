@@ -1,4 +1,4 @@
-# What is still open (2026-11-18)
+# What is still open (2026-11-26)
 
 The benchmark and the widget are described in `README.md`; what each version changed is in
 `CHANGELOG.md` (the widget) and the `results/<cell>/` readings (the measurements). This file keeps only
@@ -42,6 +42,30 @@ one measured, the hard pressure line, the command names). What the pass leaves o
 10. **The prefix share is an estimate.** It prices 23k tokens (`results/prefix`) at the agent's model rates from the request
    count; the subagent's own prefix was not measured apart from the main session's. `tools/fixed_text.py` on subagent
    transcripts would give the number.
+
+### From the 2026-11-26 review pass
+
+Four readers (`docs/reviews/2026-11-26-pass.md`): the widget, the Python data side, the subagents against the current Claude Code
+docs, the field since 2026-11-18. Widget 0.33.0 closed the confirmed defects (`CHANGELOG.md`). Still open from it:
+
+11. **The `{ deny }` shape at the hard line is unverified on the engine.** A skipped call returns `{ deny: ... }` from the
+    `tool.call` hook; the widget's types have no `deny` and the test treats the skip as a thrown error. If the engine hands a
+    returned object to the main model as the tool result, it gets a stringified object, not a denial. One spawn at a full window
+    on the installed CLI settles it; the engine's hook types are not in the checkout.
+12. **Small widget items left as found:** the refresh clock and the upgrade check are registered on every `session.start` with no
+    guard (a re-fired start stacks timers); `saveReport` writes against the process cwd and `runs.py export` against the session's;
+    two Explore calls 30 s apart sharing half their words read as a re-issue; an agent whose turn ends with `reason: 'error'` but
+    whose tool result is not an error does not escalate; `PREFIX_TOKENS` and `prefixShareOf` restate `status.py`.
+13. **Small Python items left as found:** `BENCH` skip keys match by substring; an Agent call inside a subagent file registers
+    with the subagent file as its session; `decide.fmt_cand` raises on a cell with no wall times; `sh()` and the date format are
+    duplicated; the subagent's own prefix write is still unmeasured (item 10). Haiku 5.5 prompts over 100k tokens pay five times
+    the rate and the catalog does not model it (a browser flow with a long context is under-priced).
+14. **From the field** (section 7 of the pass): failure causes classified before a bound or an escalation is charged (AutoMode
+    0.12; item 3 is its consumer); a user-set maximum tier and a delegation spend cap beside the pressure lines (crisnahine,
+    frugal); a cooldown for a model that errors or is out of quota (crisnahine, lusignan); a cold-send guard on the context
+    warning (AutoMode); a delegated-share-of-session line from the OTel attributes 2.1.331 added (frugal). Escalation on the
+    main model's re-issue is no longer unique (crisnahine's "Redo:" marker, a fixed ladder); Wilson bounds with the runner
+    ablation, the regression suite per Claude Code version and the run graph still are.
 
 ## Done, from the 2026-10-31 plan
 

@@ -287,7 +287,7 @@ consumption, the suggestions and the savings from `tools/consumption.py` and `to
 the local transcripts, where every ratio is a named constant with the cell it came from. The keyword
 lists that classify a prompt are the same for the router and the ledger, so what is counted and what
 is acted on agree. `claude plugin validate mod` and `claude plugin test mod` check the mod,
-`python3 tools/test_status.py` the data side (classifier, suggestions, per-change savings),
+`python3 -m unittest discover -s tools -p 'test_*.py'` the data side (classifier, suggestions, per-change savings, replay, the recorded transcripts),
 `python3 bench/common/test_harness.py` the runners. CI runs the Python tests and the widget's tests on Ubuntu, macOS and Windows.
 
 - **Receipts hold tokens, not dollars.** A price change is a catalog edit plus `report.py`; nothing

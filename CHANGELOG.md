@@ -3,6 +3,49 @@
 The widget's version is `mod/.claude-plugin/plugin.json`; the directory publishes a new version when it
 rises. Earlier versions are the `widget x.y.z:` commits in the git log.
 
+## 0.33.0 — 2026-11-26
+
+The 2026-11-26 review pass (`docs/reviews/2026-11-26-pass.md`: four readers over the widget, the Python data side, the subagents
+against the current docs, and the field since 2026-11-18), its confirmed defects closed:
+
+- **One gate for every path that moves a call.** `blockedBy` checks the project override, the REGRESSED suspension and the risk
+  floor, in that order; `decideCall`, the escalation step up, the hard line, shadow mode and main-session effort all ask it. The
+  step up ran before those checks: while a family stood escalated, a "payments migration" fix went to sonnet without a question,
+  a regressed family was routed and an override ignored. The hard line asks about every call that would run unmeasured (a family
+  nothing has decided, a regressed one), not about calls with no family word, and leaves an agent file that pins haiku alone;
+  the window is re-read before the decision and the pressure flag drops when the windows cannot be read (a stale 96% kept
+  forcing auto). Shadow mode shows what the gate would hold (`as asked (floor)`, `as asked (regressed)`). One test pins the order.
+- **Prices once, by exact id.** `tools/status.py catalog_prices` puts the catalog's rates under `catalog.prices` in the status JSON
+  and the widget prices tokens from it by exact model id, then by the longest id a dated variant extends, then by the family
+  table marked inexact. The widget's own table priced claude-opus-5 and claude-opus-4-8 at Opus 5.5's rate and claude-haiku-4-5
+  at a tenth of its rate, and kept the cache-read rates twice. Every Anthropic rate re-verified on the platform pricing page
+  (2026-11-26). The tier suggestion priced Fable 5.2 spend with the ratio measured on Fable 5.1 (60-63% where the list prices
+  allow 50-54%): the tokens' own ratio against each Fable id now, said per id. `decide.model_id` is the one alias resolver.
+- **One classifier, whole phrases, code first.** The lists mirror between `register.tsx` and `tools/consumption.py` as before,
+  but a phrase matches whole with its plain inflections ('fix' is not in 'prefix', 'log in' not in 'changelog in', 'auth' not in
+  'author'), and a code word anywhere makes the call a code change before the lookup and browser rules see it ("what is the
+  cause of the failing build, fix it" and "fix the login bug: navigate, click sign in" no longer go to haiku). `classifyCall`
+  names the ledger's class for every call, so an override on `code-change` applies to a fix with no runner word (it was `other`
+  to the router). New phrases for lookups, single tests and local questions; `floor_word` and the RISK list in Python.
+- **Replay through the gate.** `tools/replay.py` holds a floored ask and a regressed family at what they cost (`held`), honours a
+  project override, leaves a call that asked for the decided tier alone, and compares tiers for `moved`.
+- **The numbers.** Calls keep their full timestamp (a trimmed one read as local time put evening calls on the next day's slot
+  west of Greenwich; `ts_key` orders a change log's minute against a transcript's second; changes are recorded to the second).
+  An effort change on the same model is measured per message, not by same-work, which read 0 by construction and called every
+  effort change "wrong so far". Unmatched Agent calls count apart from the priced ones; the lookup saving prices the calls it
+  would move. `escalation_rung` keeps routing.json's step up only with its twenty trials at the rate and requires a stronger
+  tier; the rung carries the alias (`model`) and the catalog id (`model_id`). The pane's routed count is the status line's (an
+  escalation is not a routing); the advise estimate uses the output it has; `/router routing banana` says the modes.
+- **The scan.** A streamed message whose rows carry rising counts is counted once, at its last output (`usage_delta`). A recorded
+  session (`tools/fixtures/projects`, every text replaced by `tools/make_fixture.py`) runs through `consumption.collect` in the
+  tests. `usage_scan.py` is a function with the `(no price)` label.
+- **The environment that defeats routing.** To check names `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_EFFORT_LEVEL`,
+  `CLAUDE_CODE_SUBAGENT_EFFORT` and a `permissions.deny` rule on `Agent(model:...)` when set. Checked on the installed CLI: a
+  per-invocation `effort: low` is honoured by the subagent's requests. `apply_agents.py` skips and names a file that is not an
+  agent file instead of dying mid-loop. The 37 non-agent Markdown files in `~/.claude/agents` measured at zero prefix cost.
+- **Tests.** The widget's helpers in `mod/tests/helpers.tsx` and a test file per lane (61 tests across 4 files); the tools'
+  tests discovered by pattern (101; the Replay class had sat below `unittest.main()` since 0.32.0 and never ran).
+
 ## 0.32.0 — 2026-11-20
 
 The five gaps the 2026-11-18 pass had left open, closed:

@@ -248,8 +248,13 @@ def last_regress():
     return {'file': f.name, 'date': m.group(1), 'claude': m.group(2), 'run': int(m.group(3) or 1), 'rows': regress_rows(f)}
 
 
+def ledger_dir():
+    """Where tools/ledger.py writes this machine's entries: private state beside the change log, never the checkout (it is public)."""
+    return claude_home.config_dir() / 'model-router' / 'ledger'
+
+
 def last_usage():
-    files = sorted(HERE.glob('ledger/usage-*.md'))
+    files = sorted(ledger_dir().glob('usage-*.md'))
     return files[-1].name[len('usage-'):-3] if files else None
 
 

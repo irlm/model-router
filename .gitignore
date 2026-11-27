@@ -20,3 +20,6 @@ runs/smoke/repo_fix/
 # find_feature on a private tree (the contamination control): tasks, receipts and grades name private files
 bench/find_feature/private-tasks.json
 runs/find_feature_private/
+
+# A machine's usage entries never belong in this public repo (tools/ledger.py writes them under ~/.claude/model-router)
+ledger/usage-*

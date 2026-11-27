@@ -36,14 +36,14 @@ const monitorRouting = atom({ plugin: 'model-router', key: 'monitorRouting' } as
 const savedRuns = atom({ plugin: 'model-router', key: 'savedRuns' } as const, [] as SavedRun[], { shape: 'savedRuns-1' })
 
 // What the buttons and /router <verb> run, from the checkout's root. In the clone the plugin install
-// made (`clone`), nothing is committed: the ledger prints its entry, the re-check keeps its results local.
+// made (`clone`), nothing is committed: the re-check keeps its results local (the ledger never commits, on any checkout).
 const RECHECK = { title: 'regression check', argv: (py: string, clone: boolean) => [py, 'tools/update.py', '--sample', '6', ...(clone ? ['--no-commit'] : [])] }
 const JOBS: Record<string, { title: string; argv: (python: string, clone: boolean) => string[] }> = {
   // The regression check is `recheck`; `update` was its name until 0.32 and still works (`upgrade` updates the install).
   recheck: RECHECK, update: RECHECK,
   // The last 30 days priced under a routing (the current one, or a candidate file after the verb): shadow before the fact.
   replay: { title: 'replay the window under a routing', argv: py => [py, 'tools/replay.py'] },
-  ledger: { title: 'usage ledger', argv: (py, clone) => [py, 'tools/ledger.py', clone ? '--stdout' : '--commit'] },
+  ledger: { title: 'usage ledger', argv: py => [py, 'tools/ledger.py'] },   // this machine's entry under ~/.claude/model-router; never committed, the repo is public
   apply: { title: 'apply agents', argv: py => [py, 'apply_agents.py'] },
   pull: { title: 'git pull', argv: () => ['git', 'pull', '--ff-only'] },
   // The install itself, by itself: the marketplace (clone or checkout), then the plugin's cached copy; the open sessions reload.
@@ -183,7 +183,7 @@ type Line = { text: string; color?: string; bold?: boolean; dim?: boolean; wrap?
 const line = (text: string, style: Omit<Line, 'text'> = {}): Line => ({ text, ...style })
 const BLANK = line('')
 /** The version of this module as loaded (tools/release.py holds it to plugin.json); the checkout's version comes with the status. */
-const WIDGET_VERSION = '0.33.1'
+const WIDGET_VERSION = '0.34.0'
 /** Which widget runs: the loaded version, and a warning when the checkout already has another (a reload loads it). */
 const versionLines = (s: StatusJson | null, full: boolean): Line[] => {
   const have = s?.widget?.version ?? null
@@ -1187,12 +1187,12 @@ async function refresh($: Dollar, fetch = false) {
     await update($, status, () => ({ at, json, error: null, rateLimits, where }))
     const ctx = await contextTokens($)
     $.ui.status(statusMode === 'off' ? undefined : statusLine(json, rateLimits, routedCount(await read($, routed)), statusMode, ctx?.tokens ?? null, await $.session.model().catch(() => ''), at))
-    // The monthly ledger on any OS (the systemd timer did it on Linux only): a checkout of your own whose last ledger is a month
-    // old gets one written now, once a day at most; a machine that never wrote one is left to /router ledger.
+    // The monthly ledger on any OS (the systemd timer did it on Linux only): a machine whose last ledger is a month old, or that
+    // never wrote one, gets one written now, once a day at most. The entry is private (~/.claude/model-router), so any checkout may.
     const lim = json.thresholds?.ledger_days ?? 35
     const lastLedger = json.ledger.usage_last ? Date.parse(json.ledger.usage_last) : NaN
     const dayKey = new Date(at).toISOString().slice(0, 10)
-    if (where !== 'marketplace clone' && ledgerAutoDay !== dayKey && !Number.isNaN(lastLedger) && at - lastLedger > (lim - 4) * 86400000) {
+    if (ledgerAutoDay !== dayKey && (Number.isNaN(lastLedger) || at - lastLedger > (lim - 4) * 86400000)) {
       ledgerAutoDay = dayKey
       void runJob($, 'ledger')
     }

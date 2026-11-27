@@ -1311,12 +1311,21 @@ test('the ledger writes itself when the last one is a month old on a checkout of
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ ...RUN, command: 'router', args: 'check' })
   await settled()
-  expect(argvs.filter(a => a.includes('tools/ledger.py --commit')).length).toBe(1)
+  expect(argvs.filter(a => a.endsWith('tools/ledger.py')).length).toBe(1)             // no --commit: the entry stays under ~/.claude, the repo is public
   await settled()
   await $.command.run({ ...RUN, command: 'router', args: 'check' })
   await settled()
   expect(argvs.filter(a => a.includes('tools/ledger.py')).length).toBe(1)             // once a day
   await settled()
+})
+
+test('a machine that never wrote a ledger gets its first one written by the widget: the entry is private, nothing is shared', { options: { routing: 'auto' } }, async ($, on) => {
+  const argvs: string[] = []
+  CUSTOM_MOCKS(on, [], { ...STATUS, ledger: { ...STATUS.ledger, usage_last: null } }, { now: 1_762_000_000_000 }, [], null, argvs)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  await settled()
+  expect(argvs.filter(a => a.endsWith('tools/ledger.py')).length).toBe(1)
 })
 
 test('shadow mode: what auto would have done is logged and shown, nothing is moved', { options: { routing: 'shadow' } }, async ($, on) => {

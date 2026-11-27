@@ -538,6 +538,20 @@ class ConfigDir(unittest.TestCase):
             self.assertEqual(s['usage']['main_total'], 0)   # no transcripts under that directory
 
 
+class PrivateLedger(unittest.TestCase):
+    def test_last_usage_reads_the_private_state_dir_not_the_checkout(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as repo, \
+                mock.patch.object(status.claude_home, 'config_dir', return_value=Path(home)), mock.patch.object(status, 'HERE', Path(repo)):
+            (Path(repo) / 'ledger').mkdir()
+            (Path(repo) / 'ledger' / 'usage-2026-11-08.md').write_text('#\n', encoding='utf-8')   # an entry committed before 0.34.0
+            self.assertIsNone(status.last_usage())
+            (Path(home) / 'model-router' / 'ledger').mkdir(parents=True)
+            for n in ('usage-2026-10-01.md', 'usage-2026-11-05.md'):
+                (Path(home) / 'model-router' / 'ledger' / n).write_text('#\n', encoding='utf-8')
+            self.assertEqual(status.last_usage(), '2026-11-05')
+            self.assertEqual(status.ledger_dir(), Path(home) / 'model-router' / 'ledger')
+
+
 class FixedSuggestions(unittest.TestCase):
     FX = {'requests': 400, 'sessions': 20, 'skills_used': {'deploy': 9},
           'parts': {'agents': {'tokens': 14000, 'cost': 10.0, 'n': 178, 'unused_n': 170, 'unused_tokens': 12600,

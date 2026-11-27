@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run tools/ledger.sh --commit on the 1st of every month at 09:00 as a systemd user timer
+# Run tools/ledger.sh on the 1st of every month at 09:00 as a systemd user timer
 # (this machine has no cron). Not installed by the benchmark itself; run this by hand.
 # `--remove` disables and deletes the units.
 set -e
@@ -11,11 +11,11 @@ if [ "$1" = "--remove" ]; then
 fi
 cat > $U/model-router-ledger.service <<UNIT
 [Unit]
-Description=model-router usage ledger (tools/ledger.sh --commit)
+Description=model-router usage ledger (tools/ledger.sh)
 [Service]
 Type=oneshot
 WorkingDirectory=$ROOT
-ExecStart=$ROOT/tools/ledger.sh --commit
+ExecStart=$ROOT/tools/ledger.sh
 UNIT
 cat > $U/model-router-ledger.timer <<UNIT
 [Unit]

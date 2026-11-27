@@ -208,10 +208,18 @@ requests: a prompt that reads as a measured family runs at that family's measure
 | `prune` | move the agent files no transcript ever called out of the prefix (reversible) |
 | Re-check routing (u), `recheck` | `tools/update.py`: `regress.py` on every family that can run here, then commit and push the entry (`update` still works) |
 | `replay [candidate.json]` | the last 30 days priced under the current routing or a candidate file, per class: shadow before `apply` (`routing shadow` does it live, logging what auto would do) |
-| Ledger now (l) | `tools/ledger.py --commit` (into the pane in the marketplace clone) |
+| Ledger now (l) | `tools/ledger.py`: this machine's monthly entry, written under `~/.claude/model-router/ledger/`, never committed |
 | Apply agents (a) | `apply_agents.py`: routing.json's model and effort into the agent files you have |
 | `upgrade` | `tools/upgrade.py`: the install brought up to date by itself, marketplace then plugin, on any machine; the pane says when GitHub has a newer version |
 | `pull` | `git pull --ff-only` (`dotup` does it too) |
+
+### What stays on the machine
+
+Everything the widget learns from your own use stays on that computer: the transcripts it prices, the change log, the
+routed log, the overrides and the monthly usage ledger live under `~/.claude/model-router/` (the ledger in
+`ledger/usage-<date>.md`). None of it is committed, and `ledger/usage-*` is git-ignored: this repository is public,
+and a usage entry can carry what a machine did. Each machine reads its own; there is no aggregate across machines,
+and Claude Code offers none beyond the account-wide rate-limit windows.
 
 ## The method, in the order it runs
 
@@ -260,7 +268,7 @@ report.py                grades every receipt and prices it from the catalog (no
 decide.py                the rule: cheapest candidate whose Wilson lower bound is at or above the best minus a margin
 apply_agents.py          writes the decision into the agent files you have in ~/.claude/agents/ (--revert undoes); installs agents/web-researcher.md when missing
 regress.py               after a Claude Code update or monthly: each default on a small sample, binomial check
-tools/ledger.py          monthly: what this machine actually ran (subagent calls, tokens, cost), from the transcripts
+tools/ledger.py          monthly: what this machine actually ran (subagent calls, tokens, cost), from the transcripts; private, under ~/.claude/model-router/ledger/
 tools/prune_agents.py    moves the agent files no transcript ever called out of the prefix, in whatever folder they sit (reversible)
 tools/prune_skills.py    lists the skills nothing loaded name-only in settings.json (skillOverrides; reversible); --agents does both lists
 tools/fixed_text.py      what every request carries whatever the task (agent list, skill list, hook text, loaded skill bodies) and what it cost, from the transcripts
@@ -344,7 +352,8 @@ is acted on agree. `claude plugin validate mod` and `claude plugin test mod` che
   cited URL and looks for the evidence in its text: a right answer with a made-up or wrong URL is
   `right-unsourced`, not `correct`. `--self-test` checks the tasks' own sources.
 - `bench/common/`: worktree and KUnit helpers, the harness adapters.
-- `ledger/`: `usage-<date>.md` from `tools/ledger.py` and `regress-<tag>.md` from `regress.py`.
+- `ledger/`: `regress-<tag>.md` from `regress.py` (benchmark results, nothing from a machine's own use). A machine's usage
+  entries are `~/.claude/model-router/ledger/usage-<date>.md`, git-ignored here: the repository is public.
 - `mod/`: the Claude Code widget (see What you see); `.claude-plugin/marketplace.json` at the root makes this repository its marketplace.
 - `docs/runs/`: run reports written by `/router monitor save` (none committed here; yours land in your project).
 - `tools/`: `usage_scan.py` (the transcript scan behind `GAPS.md` and the ledger), `prune_agents.py`,

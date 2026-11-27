@@ -75,7 +75,7 @@ The plan listed twelve gaps; what closed each one:
   `/router prune`); what every request carries measured under five harness settings (`tools/fixed_text.py`).
 - A family on a real, private repository (`bench/repo_fix`) with the effort sweep: Opus and Fable fix
   24/24 at low, high and xhigh; xhigh costs 1.3-1.5x low; Haiku low with the runner 72/72 at 1/70 of Fable.
-- The ledger: `tools/ledger.py` (monthly, `ledger/usage-<date>.md`), `/router ledger`, the per-change
+- The ledger: `tools/ledger.py` (monthly, `~/.claude/model-router/ledger/usage-<date>.md` since widget 0.34.0; the entries were committed before that), `/router ledger`, the per-change
   saving measured on the user's own transcripts (projected, realized, regress).
 - Web research measured with a citation checker (`bench/web_research`, Haiku 76/78 at 1/17 of Fable
   xhigh) and the research-notes family graded on facts and sources (cell 9, Sonnet low).

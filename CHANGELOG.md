@@ -3,6 +3,19 @@
 The widget's version is `mod/.claude-plugin/plugin.json`; the directory publishes a new version when it
 rises. Earlier versions are the `widget x.y.z:` commits in the git log.
 
+## 0.34.0 — 2026-11-26
+
+The usage ledger leaves the repository. The repository is public, and the monthly entry was committed and pushed from each
+machine (`tools/ledger.py --commit`, the pane's Ledger now, the Linux timer): a usage entry can carry what a machine did, and one
+more column later it would have carried a name. Now:
+
+- `tools/ledger.py` writes `~/.claude/model-router/ledger/usage-<date>.md` (CLAUDE_CONFIG_DIR moves it), beside the change log and
+  the routed log; `--commit` is gone, the timer unit and the pane call it without arguments, and `ledger/usage-*` is git-ignored.
+  The three entries committed in November are removed from the tree (they hold counts, model names and dates; history keeps them).
+- `status.py` reads the ledger date from there, so every machine starts with none: the widget writes the first entry itself, on
+  any checkout (the marketplace clone included), then one a month, once a day at most. Nothing it writes is shared.
+- No aggregate across machines: each one reads its own. Asked and decided on 2026-11-26.
+
 ## 0.33.1 — 2026-11-26
 
 The whole-branch review of 0.33.0, its two findings fixed:

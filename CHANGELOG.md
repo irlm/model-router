@@ -3,6 +3,16 @@
 The widget's version is `mod/.claude-plugin/plugin.json`; the directory publishes a new version when it
 rises. Earlier versions are the `widget x.y.z:` commits in the git log.
 
+## 0.33.1 — 2026-11-26
+
+The whole-branch review of 0.33.0, its two findings fixed:
+
+- The CODEREF phrase `in apps/` ended in a slash, which the whole-phrase boundary then refused: "what is the latest version of the
+  router in apps/web" was a web lookup to haiku, the one case the phrase was added for. The phrase is `in apps`, in both lists.
+- `tools/replay.py` left a call alone when it asked for the decided tier or a cheaper one, override or not; the live router sends a
+  call to its project override up as well as down, so the replay priced an override that costs more as free. An override decides
+  the target first; a negative saving shows what it costs.
+
 ## 0.33.0 — 2026-11-26
 
 The 2026-11-26 review pass (`docs/reviews/2026-11-26-pass.md`: four readers over the widget, the Python data side, the subagents

@@ -29,6 +29,7 @@ class Classify(unittest.TestCase):
         self.assertEqual(self.c('Find out which version of react we use in apps/web and upgrade it'), 'code-change')
         self.assertEqual(self.c('what is the latest version of our own package in this monorepo'), 'other')
         self.assertEqual(self.c('what is the default value set in setup.sh'), 'other')
+        self.assertEqual(self.c('what is the latest version of the router in apps/web'), 'other')   # a path after 'in apps' is a code question (the phrase must not end in '/')
 
     def test_lookup_phrases_added(self):
         self.assertEqual(self.c('Check the Node docs for the minimum supported version of fetch'), 'fact-lookup')
@@ -106,6 +107,14 @@ class Replay(unittest.TestCase):
         r = self.run_replay([self.call('fix the parser, run pytest')], ovr=ovr)
         self.assertEqual(r['rows'][0]['moved'], 0)   # it ran on opus and the override says opus
         self.assertAlmostEqual(r['rows'][0]['under'], round(status.price_tokens(self.TOK, 'claude-opus-5-5'), 2), 2)
+
+    def test_an_override_above_the_asked_model_moves_the_call_up(self):
+        import status
+        ovr = {'p': {'code-change': {'model': 'opus', 'effort': 'low'}}}
+        r = self.run_replay([self.call('fix the parser, run pytest', model_asked='haiku', model='claude-haiku-5-5', cost=0.01)], ovr=ovr)
+        self.assertEqual(r['rows'][0]['moved'], 1)                                           # the live router sends it to the override's opus, up
+        self.assertAlmostEqual(r['rows'][0]['under'], round(status.price_tokens(self.TOK, 'claude-opus-5-5'), 2), 2)
+        self.assertLess(r['saved'], 0)                                                       # an override that costs more shows as a negative saving
 
     def test_moved_compares_tiers_not_ids(self):
         r = self.run_replay([self.call('fix the parser, run pytest', model='claude-haiku-4-5-20251001', cost=0.05)])

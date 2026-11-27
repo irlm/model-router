@@ -47,7 +47,7 @@ RUNNER = ('failing test', 'test command', 'run the tests', 'run the test', 'npm 
 ORCHESTRATE = ('agent tool', 'subagent', 'sub-agent', 'launch, in parallel', 'spawn a')
 # A short question about the code in front of the model (a crash, a trace, a file, the project itself) is not a fact lookup for the Web Researcher
 CODEREF = ('crash', 'stack trace', 'traceback', 'this repo', 'the repo', 'this code', 'the codebase', 'in the code', 'this function', 'the function', 'this file',
-           'we use', 'this project', 'this monorepo', 'our own', 'in apps/')
+           'we use', 'this project', 'this monorepo', 'our own', 'in apps')
 FILE_RE = re.compile(r'\b[\w-]+\.(?:c|h|cc|cpp|py|ts|tsx|js|jsx|go|rs|java|rb|json|ya?ml|toml|md|sh|txt|php)\b')
 BROWSER = ('in the browser', 'chrome', 'web page', 'the page at', 'fill the form', 'fill in the form', 'click', 'sign in', 'log in',
            'navigate to', 'open http', 'checklist', 'pass/fail')   # the same list the widget's router uses

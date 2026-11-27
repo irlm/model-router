@@ -64,7 +64,9 @@ def replay(usage, routing, families=None, ovr=None):
             target = decide.model_id(o['model']) if o.get('model') else mid
             is_held = fam in regressed or (not o and consumption.floor_word(c.get('prompt_text') or c.get('description'), fam) is not None)
             asked = c.get('model_asked')
-            cheap_asked = bool(asked) and TIER_RANK.get(status.tier_of(decide.model_id(asked)), 99) <= TIER_RANK.get(status.tier_of(target), 99)
+            # An override decides the target whatever was asked (the live decideCall moves the call up as well as down); without one,
+            # a call that asked for the decided tier or a cheaper one is left alone.
+            cheap_asked = not o and bool(asked) and TIER_RANK.get(status.tier_of(decide.model_id(asked)), 99) <= TIER_RANK.get(status.tier_of(target), 99)
             if is_held or cheap_asked:
                 price_under = c['cost']
             else:

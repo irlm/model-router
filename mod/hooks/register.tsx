@@ -183,7 +183,7 @@ type Line = { text: string; color?: string; bold?: boolean; dim?: boolean; wrap?
 const line = (text: string, style: Omit<Line, 'text'> = {}): Line => ({ text, ...style })
 const BLANK = line('')
 /** The version of this module as loaded (tools/release.py holds it to plugin.json); the checkout's version comes with the status. */
-const WIDGET_VERSION = '0.33.0'
+const WIDGET_VERSION = '0.33.1'
 /** Which widget runs: the loaded version, and a warning when the checkout already has another (a reload loads it). */
 const versionLines = (s: StatusJson | null, full: boolean): Line[] => {
   const have = s?.widget?.version ?? null
@@ -1411,7 +1411,7 @@ const EXPLORE_TYPES = new Set(['Explore', 'Codebase Onboarding Engineer'])
 // A short question about the code in front of the model (a crash, a trace, a file) is not a fact lookup for the Web Researcher:
 // "what is the cause of this crash in parser.c?" went to haiku low as one. The same list in tools/consumption.py, kept identical by its test.
 const CODEREF = ['crash', 'stack trace', 'traceback', 'this repo', 'the repo', 'this code', 'the codebase', 'in the code', 'this function', 'the function', 'this file',
-  'we use', 'this project', 'this monorepo', 'our own', 'in apps/']
+  'we use', 'this project', 'this monorepo', 'our own', 'in apps']
 const FILE_RE = /\b[\w-]+\.(?:c|h|cc|cpp|py|ts|tsx|js|jsx|go|rs|java|rb|json|ya?ml|toml|md|sh|txt|php)\b/
 // The risk floor: a change or a browser flow that touches these is never moved down, whatever family it reads as. A measured
 // 72/72 on a test suite says nothing about a payments migration or a production deploy; the call runs as asked and the log says why.

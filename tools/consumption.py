@@ -196,6 +196,28 @@ def ts_key(ts):
     return s + ':00' if len(s) == 16 else s
 
 
+def by_class_of(calls):
+    """The window's Agent calls summed per class: n and cost of the priced calls (a call whose subagent transcript was not matched
+    has no cost: it is counted in 'unpriced', apart, and nowhere else, so a saving is never computed on a zero), the types and the
+    cost per type (the lookup suggestion prices the calls it would move, not the Web Researcher's own), the models, the last call."""
+    by_class = collections.defaultdict(lambda: {'n': 0, 'cost': 0.0, 'types': collections.Counter(), 'type_cost': collections.Counter(), 'unpriced': 0,
+                                                'last': '', 'models': collections.defaultdict(lambda: {'n': 0, 'cost': 0.0})})
+    for c in calls.values():
+        if c['window'] != 'cur':
+            continue
+        b = by_class[c['class']]
+        b['last'] = max(b['last'], c['ts'])
+        if c['cost'] is None:
+            b['unpriced'] += 1
+            continue
+        b['n'] += 1; b['types'][c['type']] += 1; b['type_cost'][c['type']] += c['cost']; b['cost'] += c['cost']
+        bm = b['models'][c['model'] or '?']; bm['n'] += 1; bm['cost'] += c['cost']
+    for b in by_class.values():
+        b['cost'] = round(b['cost'], 2); b['types'] = dict(b['types']); b['type_cost'] = {k: round(v, 4) for k, v in b['type_cost'].items()}
+        b['models'] = {m: {'n': v['n'], 'cost': round(v['cost'], 4)} for m, v in b['models'].items()}
+    return by_class
+
+
 def collect(days=30, now=None, splits=None):
     """The window's consumption; with `splits` (sorted ISO UTC times, the recorded changes), the current
     window is also cut into segments between them, so each change can be measured in its own window
@@ -358,21 +380,7 @@ def collect(days=30, now=None, splits=None):
                 out.append({'model': model, 'effort': eff, 'msgs': n, **{k: tok[(w, where, model, eff)][k] for k in TOKENS},
                             'cost': round(cost[(w, where, model, eff)], 2), 'out_cost': round(out_cost[(w, where, model, eff)], 2)})
         return out
-    by_class = collections.defaultdict(lambda: {'n': 0, 'cost': 0.0, 'types': collections.Counter(), 'unpriced': 0, 'last': '',
-                                                'models': collections.defaultdict(lambda: {'n': 0, 'cost': 0.0})})
-    for c in calls.values():
-        if c['window'] != 'cur':
-            continue
-        b = by_class[c['class']]; b['n'] += 1; b['types'][c['type']] += 1
-        bm = b['models'][c['model'] or '?']; bm['n'] += 1; bm['cost'] += c['cost'] or 0.0
-        b['last'] = max(b['last'], c['ts'])
-        if c['cost'] is None:
-            b['unpriced'] += 1
-        else:
-            b['cost'] += c['cost']
-    for b in by_class.values():
-        b['cost'] = round(b['cost'], 2); b['types'] = dict(b['types'])
-        b['models'] = {m: {'n': v['n'], 'cost': round(v['cost'], 4)} for m, v in b['models'].items()}
+    by_class = by_class_of(calls)
     today = datetime.datetime.now().date() if now is None or now.tzinfo is None else now.astimezone().date()
     day_list = [(today - datetime.timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
     def segment(i):

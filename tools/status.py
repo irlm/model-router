@@ -450,7 +450,8 @@ def suggest(usage, agents, routing=None):
     if fl and any(t != 'Web Researcher' for t in fl['types']):
         others = {t: v for t, v in fl['types'].items() if t != 'Web Researcher'}
         n = sum(others.values())
-        cost = fl['cost']
+        tc = fl.get('type_cost')
+        cost = round(sum(tc.get(t, 0.0) for t in others), 2) if tc else fl['cost']   # the calls that would move, not the Web Researcher's own
         out.append({'id': 'lookups', 'kind': 'measured', 'stake': cost, 'saving': [round(max(0.0, cost - n * WEB_RESEARCHER_COST), 2)] * 2,
                     'title': f"{n} fact lookups ran on {', '.join(f'{t} x{v}' for t, v in sorted(others.items(), key=lambda kv: -kv[1]))} (${cost:.2f}, last {fl['last'][:10]})",
                     'basis': f'web_research family: Haiku low 76/78 correct with sources at ${WEB_RESEARCHER_COST} each (results/cell8)',

@@ -72,5 +72,26 @@ class EffortChange(unittest.TestCase):
         self.assertAlmostEqual(main['saved'], 10.0 - 4.0, 2)   # the after tokens at Fable's rate ($10) minus what they cost ($4)
 
 
+class UnmatchedCalls(unittest.TestCase):
+    def test_a_call_with_no_matched_agent_is_counted_apart(self):
+        calls = {f'c{i}': {'window': 'cur', 'class': 'fact-lookup', 'type': 'general-purpose', 'model': 'claude-opus-5-5', 'cost': 1.0, 'ts': '2026-11-02T10:00:00.000Z'} for i in range(3)}
+        calls['u1'] = {'window': 'cur', 'class': 'fact-lookup', 'type': 'general-purpose', 'model': None, 'cost': None, 'ts': '2026-11-02T11:00:00.000Z'}
+        calls['u2'] = {'window': 'cur', 'class': 'fact-lookup', 'type': 'Web Researcher', 'model': None, 'cost': None, 'ts': '2026-11-02T12:00:00.000Z'}
+        bc = consumption.by_class_of(calls)['fact-lookup']
+        self.assertEqual((bc['n'], bc['unpriced']), (3, 2))                 # n is the priced calls: an unmatched call has no cost to add or subtract
+        self.assertEqual(bc['types'], {'general-purpose': 3})               # the unmatched ones are not in the type counts either
+        self.assertEqual(bc['type_cost'], {'general-purpose': 3.0})
+        self.assertEqual(bc['cost'], 3.0)
+
+    def test_the_lookup_saving_is_on_the_calls_it_would_move(self):
+        from test_status import usage
+        fl = {'n': 3, 'cost': 2.02, 'types': {'general-purpose': 2, 'Web Researcher': 1}, 'type_cost': {'general-purpose': 2.0, 'Web Researcher': 0.02},
+              'models': {'claude-opus-5-5': {'n': 2, 'cost': 2.0}, 'claude-haiku-5-5': {'n': 1, 'cost': 0.02}}, 'last': '2026-11-02T10:00', 'unpriced': 0}
+        out = {g['id']: g for g in status.suggest(usage({'fact-lookup': fl}), {})}
+        self.assertEqual(out['lookups']['stake'], 2.0)                                       # the Web Researcher call is already routed: not at stake
+        self.assertAlmostEqual(out['lookups']['saving'][1], 2.0 - 2 * status.WEB_RESEARCHER_COST, 2)
+        self.assertIn('($2.00,', out['lookups']['title'])
+
+
 if __name__ == '__main__':
     unittest.main()

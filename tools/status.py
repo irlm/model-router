@@ -299,6 +299,31 @@ def timer_state():
     return {'kind': 'systemd', 'installed': True, 'next': ' '.join(cols[:4])}
 
 
+OVERRIDING_ENV = (
+    ('CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'Claude Code ignores every agent file\'s model while it is set: the agent-file routing is dead until it is unset'),
+    ('CLAUDE_CODE_EFFORT_LEVEL', 'overrides the agent files\' effort and the effort the router sets on a call'),
+    ('CLAUDE_CODE_SUBAGENT_EFFORT', 'an unmeasured subagent inherits it, not the session\'s effort: the as-asked estimate assumes the session\'s'),
+)
+
+
+def read_settings():
+    """~/.claude/settings.json (CLAUDE_CONFIG_DIR moves it), {} when absent or unreadable."""
+    try:
+        return json.loads((claude_home.config_dir() / 'settings.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def env_advice(env, settings):
+    """One line per setting that defeats the routing without a word from the widget (code.claude.com/docs/en/sub-agents,
+    2026-11-26): the three environment variables above, and a permission rule on Agent(model:...) that can deny a routed call."""
+    out = [f"{var} is set ({env[var]}): {what}" for var, what in OVERRIDING_ENV if env.get(var)]
+    rules = [r for r in ((settings.get('permissions') or {}).get('deny') or []) if isinstance(r, str) and r.startswith('Agent(model:')]
+    if rules:
+        out.append(f"permission rule {', '.join(rules)} in settings.json can deny a routed Agent call (Claude Code 2.1.331 matches the subagent's model)")
+    return out
+
+
 def catalog_prices(catalog):
     """The catalog's rates per Anthropic model id, $ per million tokens, for the widget: input, output, cache read (the
     published rule, in * 0.1, where the catalog has not verified it), cache write at the 5m and the 1h multiplier. The widget
@@ -1000,7 +1025,7 @@ def collect(fetch=False):
     routed = routed_log.read(USAGE_DAYS)
     week_slots = slots(usage, routed, USAGE_DAYS)
 
-    advice = []
+    advice = env_advice(os.environ, read_settings())
     if version and reg and reg.get('claude') and reg['claude'] != version:
         advice.append(f"Claude Code is {version}; the last regression check ran on {reg['claude']}: /router recheck")
     if reg and days_since(reg.get('date'), today) is not None and days_since(reg['date'], today) > ADVICE_REGRESS_DAYS:

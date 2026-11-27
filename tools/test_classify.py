@@ -64,5 +64,58 @@ class Floor(unittest.TestCase):
         self.assertIn('repo_fix', consumption.FLOORED)
 
 
+
+
+
+
+class Replay(unittest.TestCase):
+    TOK = {'input_tokens': 10000, 'output_tokens': 1000, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}
+    ROUTING = {'families': {'repo_fix': {'default': {'model': 'haiku', 'effort': 'low'}}}}
+
+    def call(self, prompt, **kw):
+        c = {'window': 'cur', 'class': 'code-change', 'model': 'claude-opus-5-5', 'cost': 1.0, 'tok': self.TOK, 'prompt_text': prompt, 'project': 'p'}
+        c.update(kw)
+        return c
+
+    def run_replay(self, calls, **kw):
+        import replay
+        return replay.replay({'days': 30, 'since': '2026-10-02', 'subagents': {'calls': calls}}, self.ROUTING, **kw)
+
+    def test_a_floored_call_is_held_not_moved(self):
+        r = self.run_replay([self.call('fix the payments migration, run pytest'), self.call('fix the parser, run pytest')])
+        row = r['rows'][0]
+        self.assertEqual((row['calls'], row['moved'], row['held']), (2, 1, 1))
+        import status
+        self.assertAlmostEqual(r['saved'], round(1.0 - status.price_tokens(self.TOK, 'claude-haiku-5-5'), 2), 2)   # one call moved, the held one at its own cost
+        self.assertIn('held', replay_text(r))
+
+    def test_a_regressed_family_moves_nothing(self):
+        fams = [{'name': 'repo_fix', 'last_check': {'verdict': 'REGRESSED'}}]
+        r = self.run_replay([self.call('fix the parser, run pytest'), self.call('fix the lexer, run pytest')], families=fams)
+        self.assertEqual((r['rows'][0]['moved'], r['rows'][0]['held']), (0, 2))
+        self.assertEqual(r['saved'], 0.0)
+
+    def test_a_call_that_asked_for_the_cheap_model_is_not_moved(self):
+        r = self.run_replay([self.call('fix the parser, run pytest', model_asked='haiku', model='claude-haiku-5-5', cost=0.01)])
+        self.assertEqual(r['rows'][0]['moved'], 0)
+        self.assertEqual(r['saved'], 0.0)
+
+    def test_an_override_prices_the_call_at_its_model(self):
+        import status
+        ovr = {'p': {'code-change': {'model': 'opus', 'effort': 'low'}}}
+        r = self.run_replay([self.call('fix the parser, run pytest')], ovr=ovr)
+        self.assertEqual(r['rows'][0]['moved'], 0)   # it ran on opus and the override says opus
+        self.assertAlmostEqual(r['rows'][0]['under'], round(status.price_tokens(self.TOK, 'claude-opus-5-5'), 2), 2)
+
+    def test_moved_compares_tiers_not_ids(self):
+        r = self.run_replay([self.call('fix the parser, run pytest', model='claude-haiku-4-5-20251001', cost=0.05)])
+        self.assertEqual(r['rows'][0]['moved'], 0)   # an older haiku is the decided tier, not another model
+
+
+def replay_text(r):
+    import replay
+    return replay.text(r, 'x')
+
+
 if __name__ == '__main__':
     unittest.main()

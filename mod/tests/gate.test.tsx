@@ -189,3 +189,37 @@ test('main-session effort auto obeys the gate: a floored fix keeps the session e
   expect(steps.at(-1)).toBe('high')                                        // the floor: the session's own effort
   await settled()
 })
+
+test('the order of the gate, pinned: a failed routed fix, a floored ask, a regressed family, the step up failing too, and the escalation lapsing', { options: { routing: 'auto' } }, async ($, on) => {
+  const seen: Record<string, unknown>[] = []
+  const clock = { now: NOW }
+  const st = { ...STATUS, families: [...STATUS.families, { ...FIXES_SU }] }
+  CUSTOM_MOCKS(on, seen, st, clock, [], 'Agent')                           // every Agent call fails
+  const last = () => st.families.length - 1
+  await escalateRepoFix($, seen)                                           // 1. routed to haiku, failed: repo_fix escalated at rung 1
+  const risky = fix('tu-2', 'Fix the failing test in the payments migration; run npm test until it passes.', 'fix the payments migration')
+  await $.tool.call(risky); await $.agent.spawn(spawnOf(risky))
+  expect(spawnSeen(seen)?.model).toBeUndefined()                           // 2. the floor holds it, step up or not
+  st.families[last()] = { ...FIXES_SU, last_check: { sample: '6', successes: '2', verdict: 'REGRESSED' } }
+  await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  const r1 = fix('tu-3', 'Fix the failing test in the lexer; run npm test until it passes.', 'fix the lexer test')
+  await $.tool.call(r1); await $.agent.spawn(spawnOf(r1))
+  expect(spawnSeen(seen)?.model).toBeUndefined()                           // 3. REGRESSED: as asked, no step up
+  st.families[last()] = { ...FIXES_SU }
+  await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  const r2 = fix('tu-4', 'Fix the failing test in the tokenizer; run npm test until it passes.', 'fix the tokenizer test')
+  await $.tool.call(r2); await $.agent.spawn(spawnOf(r2))
+  expect(spawnSeen(seen)?.model).toBe('sonnet')                            // 4. the check passes again: the standing escalation goes to the step up, which fails
+  const r3 = fix('tu-5', 'Fix the failing test in the formatter; run npm test until it passes.', 'fix the formatter test')
+  await $.tool.call(r3); await $.agent.spawn(spawnOf(r3))
+  expect(spawnSeen(seen)?.model).toBeUndefined()                           // 5. rung 2: as asked
+  clock.now += 31 * 60_000
+  const r4 = fix('tu-6', 'Fix the failing test in the printer; run npm test until it passes.', 'fix the printer test')
+  await $.tool.call(r4); await $.agent.spawn(spawnOf(r4))
+  expect(spawnSeen(seen)?.model).toBe('haiku')                             // 6. half an hour later the escalation has lapsed: routed again
+  const { text } = await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  expect(text).toContain('[repo_fix] floor  fix the payments migration')
+  expect(text).toContain('-> sonnet low (step up)  [repo_fix] escalated  fix the tokenizer test')
+  expect(text).toContain('-> as asked  [repo_fix] escalated  fix the formatter test')
+  await settled()
+})

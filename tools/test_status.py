@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -960,6 +961,35 @@ class Upgrade(unittest.TestCase):
             with mock.patch.object(upgrade, 'published_version', return_value=('0.30.0', None)):
                 self.assertFalse(upgrade.check('git')['behind'])
             self.assertIsNone(upgrade.advice())
+
+    def test_a_clone_on_a_renamed_default_branch_heals_itself(self):
+        # The remote renamed master to main (GitHub, 2026-12-01). A clone still on master cannot pull; heal_branch renames it.
+        git = shutil.which('git')
+        if not git:
+            self.skipTest('git not on PATH')
+        with tempfile.TemporaryDirectory() as tmp:
+            origin, clone = Path(tmp) / 'origin.git', Path(tmp) / 'clone'
+            run = lambda *a, cwd=None: subprocess.run([git, *a], cwd=cwd, capture_output=True, text=True, check=True, env={**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'})
+            work = Path(tmp) / 'work'; work.mkdir()
+            run('init', '-q', '-b', 'master', cwd=work)
+            run('-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-q', '--allow-empty', '-m', 'one', cwd=work)
+            run('clone', '-q', '--bare', str(work), str(origin))
+            run('clone', '-q', str(origin), str(clone))
+            self.assertEqual(run('rev-parse', '--abbrev-ref', 'HEAD', cwd=clone).stdout.strip(), 'master')
+            # the rename on the remote: the branch moves, the default follows, master is gone
+            run('branch', '-m', 'master', 'main', cwd=origin)
+            run('symbolic-ref', 'HEAD', 'refs/heads/main', cwd=origin)
+            run('-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-q', '--allow-empty', '-m', 'two', cwd=work)
+            run('push', '-q', str(origin), 'HEAD:refs/heads/main', cwd=work)
+            self.assertNotEqual(subprocess.run([git, 'pull', '-q', '--ff-only'], cwd=clone, capture_output=True).returncode, 0)   # broken, as on the other machines
+            said = []
+            self.assertEqual(upgrade.heal_branch(git, clone, log=said.append), ('master', 'main'))
+            self.assertIn('the default branch is main now', said[0])
+            self.assertEqual(run('rev-parse', '--abbrev-ref', 'HEAD', cwd=clone).stdout.strip(), 'main')
+            self.assertEqual(run('rev-parse', '--abbrev-ref', '@{u}', cwd=clone).stdout.strip(), 'origin/main')
+            run('pull', '-q', '--ff-only', cwd=clone)                                                      # works again, and brought the new commit
+            self.assertEqual(run('log', '--oneline', cwd=clone).stdout.count('\n'), 2)
+            self.assertIsNone(upgrade.heal_branch(git, clone, log=said.append))                            # nothing left to heal
 
     def test_no_marketplace_is_said(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': tmp}):

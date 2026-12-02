@@ -3,6 +3,15 @@
 The widget's version is `mod/.claude-plugin/plugin.json`; the directory publishes a new version when it
 rises. Earlier versions are the `widget x.y.z:` commits in the git log.
 
+## 0.34.1 — 2026-12-01
+
+- The default branch is `main` (renamed from `master` on GitHub). An install's clone, or a checkout of your own, still on `master`
+  cannot pull once the remote branch is gone, and Claude Code's `marketplace update` pulls the clone's branch by name: `/router
+  upgrade` now renames a local branch whose remote branch disappeared to the remote's new default and tracks it, before any pull
+  (`tools/upgrade.py heal_branch`, tested on a real repository pair). The pane's advice says when a branch tracks a remote branch
+  that is gone (`git fetch --prune` in the status read). `master` stays on GitHub as a mirror of `main` while the installed
+  machines upgrade; it is deleted once every pane shows 0.34.1 or later.
+
 ## 0.34.0 — 2026-11-26
 
 The usage ledger leaves the repository. The repository is public, and the monthly entry was committed and pushed from each

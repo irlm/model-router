@@ -350,6 +350,13 @@ loads the copy recorded by the install (`~/.claude/plugins/cache/model-router/<v
 `claude plugin update model-router@model-router` refreshes from the folder. After a commit, run that once
 (`/router upgrade` or `dotup` does), or every new session starts on the previous version until it reloads.
 
+The default branch is `main` (renamed from `master` on 2026-12-01). An install made before that has a clone
+still on `master`: `/router upgrade` renames its branch to follow the remote's default before anything is
+pulled (`tools/upgrade.py heal_branch`; Claude Code's own `marketplace update` pulls the clone's branch by
+name and would fail otherwise), and the pane says "the branch master tracks origin/master, which is gone".
+`master` stays on GitHub as a mirror of `main` while installs catch up; by hand, the same fix is
+`git branch -m master main && git fetch origin && git branch -u origin/main main && git remote set-head origin -a`.
+
 The widget has two parts that update separately: the mod (the pane, the status line, the router
 hook: the code Claude Code loads at start) and the repository it reads (the scripts, the routing,
 the prices, the results). From a terminal on any machine:

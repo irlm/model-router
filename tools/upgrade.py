@@ -135,6 +135,40 @@ def head_of(git, path):
     return out if rc == 0 else None
 
 
+def heal_branch(git, path, log=print):
+    """A clone whose branch tracks a remote branch that no longer exists (the default branch was renamed on GitHub, master to
+    main on 2026-12-01): the local branch is renamed to the remote's new default and set to track it, so `git pull --ff-only`
+    (ours, and Claude Code's own `marketplace update`, which pulls the clone's current branch by name) works again. Returns
+    (old, new) when it renamed, None when nothing was wrong or the remote could not be asked. Nothing is reset or discarded:
+    a rename keeps the commits and the working tree as they are."""
+    rc, cur, _ = sh([git, 'rev-parse', '--abbrev-ref', 'HEAD'], cwd=path)
+    if rc != 0 or cur == 'HEAD':
+        return None
+    rc, up, _ = sh([git, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], cwd=path)
+    remote, _, tracked = up.partition('/') if rc == 0 and '/' in up else ('origin', '', cur)
+    rc, heads, _ = sh([git, 'ls-remote', '--heads', remote, tracked], cwd=path, timeout=60)
+    if rc != 0 or heads.strip():
+        return None   # still there, or the remote cannot be asked: nothing to heal here
+    rc, symref, _ = sh([git, 'ls-remote', '--symref', remote, 'HEAD'], cwd=path, timeout=60)
+    m = re.search(r'ref: refs/heads/(\S+)\s+HEAD', symref) if rc == 0 else None
+    if not m or m.group(1) == tracked:
+        return None
+    new = m.group(1)
+    log(f'the branch {cur} tracks {remote}/{tracked}, which is gone; the default branch is {new} now: renaming the local branch')
+    sh([git, 'fetch', '-q', '--prune', remote], cwd=path, timeout=90)
+    sh([git, 'remote', 'set-head', remote, '-a'], cwd=path)
+    if cur != new:
+        if sh([git, 'rev-parse', '--verify', '-q', f'refs/heads/{new}'], cwd=path)[0] == 0:
+            rc, _, err = sh([git, 'checkout', '-q', new], cwd=path)   # a local branch of that name exists already: use it
+        else:
+            rc, _, err = sh([git, 'branch', '-m', cur, new], cwd=path)
+        if rc != 0:
+            log(f'could not move to {new}: {err}')
+            return None
+    sh([git, 'branch', '-u', f'{remote}/{new}', new], cwd=path)
+    return cur, new
+
+
 def step(title, argv, cwd=None):
     print(f'$ {" ".join(argv)}', flush=True)
     rc, out, err = sh(argv, cwd=cwd, timeout=300)
@@ -177,6 +211,8 @@ def main():
     ok = True
     path = Path(mk['path']) if mk['path'] else None
     if mk['kind'] == 'github':
+        if path and (path / '.git').exists():
+            heal_branch(git, path)   # before Claude Code pulls the clone's branch by name
         ok = step('marketplace update', [claude, 'plugin', 'marketplace', 'update', MARKETPLACE])
         if path and (path / '.git').exists():
             rc, out, _ = sh([git, 'ls-remote', UPSTREAM, 'HEAD'], timeout=60)
@@ -185,8 +221,9 @@ def main():
                 print('the marketplace clone is behind GitHub after the update: pulling it', flush=True)
                 ok = step('clone pull', [git, '-C', str(path), 'pull', '--ff-only']) and ok
     elif mk['kind'] == 'directory' and path and (path / '.git').exists():
+        heal_branch(git, path)
         _, dirty, _ = sh([git, 'status', '--porcelain'], cwd=path)
-        sh([git, 'fetch', '-q'], cwd=path, timeout=90)
+        sh([git, 'fetch', '-q', '--prune'], cwd=path, timeout=90)
         rc2, lr, _ = sh([git, 'rev-list', '--left-right', '--count', 'HEAD...@{u}'], cwd=path)
         behind = int(lr.split()[1]) if rc2 == 0 and len(lr.split()) == 2 else 0
         if dirty.strip():

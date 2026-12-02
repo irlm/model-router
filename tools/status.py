@@ -105,7 +105,7 @@ def git_state(fetch):
         return {'path': str(HERE), 'is_repo': False}
     fetched = False
     if fetch:
-        rc, _, _ = sh([git, 'fetch', '-q'], cwd=HERE, timeout=90)
+        rc, _, _ = sh([git, 'fetch', '-q', '--prune'], cwd=HERE, timeout=90)   # --prune: a remote branch renamed away shows as [gone]
         fetched = rc == 0
     _, head, _ = sh([git, 'rev-parse', '--short', 'HEAD'], cwd=HERE)
     _, tag, _ = sh([git, 'tag', '--points-at', 'HEAD', '--list', 'v*'], cwd=HERE)
@@ -115,8 +115,10 @@ def git_state(fetch):
     ahead = behind = None
     if rc == 0 and lr:
         ahead, behind = [int(x) for x in lr.split()]
+    _, track, _ = sh([git, 'for-each-ref', '--format=%(upstream:short) %(upstream:track)', f'refs/heads/{branch}'], cwd=HERE)
+    gone = track.split(' ', 1)[0] if track.endswith('[gone]') else None   # the upstream ref pruned away: the branch was renamed on the remote
     return {'path': str(HERE), 'is_repo': True, 'head': head, 'branch': branch, 'dirty': len(dirty.splitlines()),
-            'ahead': ahead, 'behind': behind, 'fetched': fetched, 'tag': (tag.split() or [None])[0]}
+            'ahead': ahead, 'behind': behind, 'fetched': fetched, 'tag': (tag.split() or [None])[0], 'upstream_gone': gone}
 
 
 def widget_version():
@@ -1060,6 +1062,9 @@ def collect(fetch=False):
     age = days_since(oldest, today) if oldest else None
     if age is not None and age > ADVICE_PRICE_DAYS:
         advice.append(f"prices verified {age} days ago ({oldest}): check the sources in catalog/models.json, then decide.py")
+    if git.get('upstream_gone'):
+        advice.append(f"the branch {git.get('branch')} tracks {git['upstream_gone']}, which is gone from the remote (the default branch was renamed): "
+                      "/router upgrade renames the local branch to follow it")
     if git.get('behind'):
         advice.append(f"repo is {git['behind']} commit(s) behind origin: /router pull")
     if git.get('dirty') and not os.environ.get('MODEL_ROUTER_CLONE'):   # the install's clone keeps local results uncommitted on purpose

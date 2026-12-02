@@ -55,7 +55,7 @@ Inputs the spec implies that no lane's tests would exercise unless added; each i
 - Produces: `mod/tests/helpers.tsx` exporting `STATUS, PANE, RUN, settled, spawnOf, spawnSeen, CUSTOM_MOCKS, FIXES` and type `On`, same signatures as today.
 - Produces: CI runs `python -m unittest discover -s tools -p 'test_*.py' -t .` so every lane's `tools/test_<lane>.py` runs.
 
-- [ ] **Step 1:** `git checkout -b pass-2026-11-26 master`.
+- [ ] **Step 1:** `git checkout -b pass-2026-11-26 main`.
 - [ ] **Step 2:** Create `mod/tests/helpers.tsx` with the moved helpers; `router.test.tsx` imports them. No test body changes.
 - [ ] **Step 3:** Run `claude plugin test mod`. Expected: `44 pass`, and the summary says `across 2 files` or still 44 with the helper file skipped. If the harness refuses a second file or the import, stop: the fallback contract is that each lane appends its tests at the end of `router.test.tsx` between `// ---- lane X` markers and task 9 resolves the appends.
 - [ ] **Step 4:** Add `mod/tests/smoke.test.tsx` with one test importing `STATUS` from `./helpers` and asserting `STATUS.claude === '2.1.316'`. Run `claude plugin test mod`. Expected: `45 pass`. Delete the smoke file.

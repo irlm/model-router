@@ -1,0 +1,26 @@
+{
+ "claude-sonnet-5-5 / low / 1 / rs-01": {
+  "detail": "444 words, 3/3 sourced",
+  "outcome": "correct"
+ },
+ "claude-sonnet-5-5 / low / 1 / rs-02": {
+  "detail": "314 words, 3/3 sourced",
+  "outcome": "correct"
+ },
+ "claude-sonnet-5-5 / low / 1 / rs-03": {
+  "detail": "1: right, no cited page states it",
+  "outcome": "right-unsourced"
+ },
+ "claude-sonnet-5-5 / low / 1 / rs-04": {
+  "detail": "380 words, 3/3 sourced",
+  "outcome": "correct"
+ },
+ "claude-sonnet-5-5 / low / 1 / rs-05": {
+  "detail": "2/3 right; 1: wrong ('1,800 seconds (30 minutes)')",
+  "outcome": "partial"
+ },
+ "claude-sonnet-5-5 / low / 1 / rs-06": {
+  "detail": "336 words, 3/3 sourced",
+  "outcome": "correct"
+ }
+}

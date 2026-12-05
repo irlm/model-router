@@ -146,7 +146,7 @@ const AGENT_SIDE = new Set(['lookups', 'explore', 'browser', 'synthesis'])
 const onAgents = (g: { id: string }) => AGENT_SIDE.has(g.id) || g.id.startsWith('learned:')
 /** The upper bound of what the suggestions could save together: the Agent-call ones summed, plus the largest main-session one. */
 const savingsUpTo = (s: StatusJson, kind?: string) => {
-  const gs = (s.suggestions ?? []).filter(g => !kind || g.kind === kind)
+  const gs = (s.suggestions ?? []).filter(g => !g.dismissed && (!kind || g.kind === kind))   // a dismissed one is not open (tools/status.py open_saving counts the same)
   const agents = gs.filter(onAgents).reduce((n, g) => n + (g.saving?.[1] ?? 0), 0)
   return agents + Math.max(0, ...gs.filter(g => !onAgents(g)).map(g => g.saving?.[1] ?? 0))
 }
@@ -170,6 +170,9 @@ const statusLine = (s: StatusJson, limits: RateLimit[], routedN = 0, mode: Statu
   if (routedN > 0) parts.push(`routed ${routedN}`)
   const r = s.changes?.realized
   if (mode === 'full' && r && r.saved !== 0 && !caveats(r)) parts.push(`${r.saved > 0 ? 'saved' : 'cost up'} ${money(Math.abs(r.saved))} since ${r.since.slice(5, 10)}`)
+  // What has been reached, from the record that outlives the window (tools/savings.py): the open figure below falls as it is applied.
+  const sv = s.savings
+  if (mode === 'full' && sv?.baseline && sv.saved_total >= 1) parts.push(`${money(sv.saved_total)} less since ${sv.baseline}`)
   const upTo = savingsUpTo(s)
   // The share of the window's spend says the same on a subscription, where the dollars are headroom, not a bill.
   if (mode === 'full' && upTo >= 1) parts.push(`up to ${money(upTo)} less last ${s.usage?.days ?? 30}d (${share(upTo, spent(s))}${money(savingsUpTo(s, 'measured'))} measured)`)
@@ -183,7 +186,7 @@ type Line = { text: string; color?: string; bold?: boolean; dim?: boolean; wrap?
 const line = (text: string, style: Omit<Line, 'text'> = {}): Line => ({ text, ...style })
 const BLANK = line('')
 /** The version of this module as loaded (tools/release.py holds it to plugin.json); the checkout's version comes with the status. */
-const WIDGET_VERSION = '0.34.1'
+const WIDGET_VERSION = '0.35.0'
 /** Which widget runs: the loaded version, and a warning when the checkout already has another (a reload loads it). */
 const versionLines = (s: StatusJson | null, full: boolean): Line[] => {
   const have = s?.widget?.version ?? null
@@ -312,6 +315,9 @@ const summaryLines = (s: StatusJson, at: number, seen: Routed[] = [], where = ''
   } else if (full) {
     lines.push(BLANK, line('no change recorded yet: Apply agents (when it changes a file), /router routing auto, /router prefer and /router mark <note> start the before/after count', { dim: true }))
   }
+  // The months against the first one, and the open saving beside its peak: what was reached stays in view after the window moved on.
+  const kept = s.savings?.lines ?? []
+  if (kept.length) lines.push(BLANK, ...(full ? kept : kept.slice(-2)).map((t, i) => line(t, { bold: full && i === 0, dim: !(full && i === 0), wrap: true })))
   // Suggestions: estimate against real, one line each, numbered so /router dismiss <n> can hide one you judge wrong.
   const sug = orderedSuggestions(s)
   const gone = (s.suggestions ?? []).filter(x => x.dismissed).length
@@ -351,7 +357,6 @@ const summaryLines = (s: StatusJson, at: number, seen: Routed[] = [], where = ''
     lines.push(
       line(`agents: ${s.agents.files} files, ${s.agents.unused} unused; routed ${applied}/${present.length} applied${absent ? `, ${absent} not on this machine` : ''}`, { dim: true }),
       line(`prices verified ${s.catalog.verified_oldest ?? '?'} (${s.catalog.age_days ?? '?'} days) · ledger: usage ${s.ledger.usage_last ?? 'none'}, regress ${reg?.date ?? 'none'} on ${reg?.claude ?? '-'}`, { dim: true }),
-      line(`timer: ${s.timer.next ? 'next ' + s.timer.next : s.timer.note ?? 'none'}`, { dim: true }),
     )
   }
   lines.push(BLANK)
@@ -490,6 +495,7 @@ const similar = (a: string, b: string) => {
 let statusMode: StatusMode = 'full'
 let struggleOption = 25
 let contextWarn = 100000   // tokens re-read per turn from which a task switch is worth a word
+let startArmed = false      // the refresh clock and the upgrade check are armed (once per loaded module)
 let ledgerAutoDay = ''     // the day the widget last wrote the monthly ledger itself
 
 // ---- Context drift: a prompt that reads as a different task, in a session that already re-reads a lot every turn.
@@ -500,7 +506,7 @@ const STOP = new Set(['that', 'this', 'with', 'from', 'have', 'what', 'when', 't
   'other', 'which', 'while', 'where', 'does', 'done', 'doing', 'after', 'before', 'again', 'still', 'please', 'lets', 'check', 'look', 'think', 'maybe'])
 const WORDS = /[a-z]{4,}/g
 const TICKETS = /\b[A-Z][A-Z0-9]+-\d+\b|#\d{2,}|\bissues?\s+\d+/g
-const PREFIX_TOKENS = 23000   // what a fresh session re-reads per turn here (results/prefix)
+let PREFIX_TOKENS = 23000   // what a fresh session re-reads per turn here (results/prefix); tools/status.py's figure once a status is read
 const vocab = new Set<string>()
 const ticketsSeen = new Set<string>()
 let vocabSeeded = false
@@ -1181,6 +1187,7 @@ async function refresh($: Dollar, fetch = false) {
     const r = await $.process.run(argv, { cwd: repo, env: pyEnv(), timeoutMs: 180000 })
     if (r.exitCode !== 0) throw new Error(`status.py exit ${r.exitCode}: ${r.stderr.trim().split('\n').pop() ?? ''}`)
     const json = JSON.parse(r.stdout) as StatusJson
+    PREFIX_TOKENS = json.thresholds?.prefix_tokens ?? PREFIX_TOKENS
     familiesNow = json.families ?? []
     pricesNow = Object.fromEntries(Object.entries(json.catalog?.prices ?? {}).map(([k, v]) => [k.toLowerCase(), v]))
     const rateLimits = await readLimits($)
@@ -1318,7 +1325,7 @@ async function saveReport($: Dollar, id: string | null): Promise<string> {
   const m = runOf(lv, pick)
   if (m) {
     const d = new Date(m.startedAt)
-    const path = `docs/runs/${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}-${slug(m.name ?? m.prompt)}.md`
+    const path = `${sessionCwd}/docs/runs/${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}-${slug(m.name ?? m.prompt)}.md`
     try { await $.fs.write(path, runReport(lv, pick, now)) } catch (err) { return `could not write the report: ${err instanceof Error ? err.message : String(err)}` }
     return `report written: ${path} (the graph, every agent with model, effort, cost and outcome, their answers, the events)`
   }
@@ -1345,11 +1352,18 @@ async function listSavedRuns($: Dollar): Promise<SavedRun[]> {
   }
 }
 
+/** Why the last runJob did not start, for the command's answer: one job runs at a time, and the widget starts some itself
+ * (the first ledger after an install or an upgrade), so "Not started." alone left the person guessing (2026-12-05). */
+let notStartedWhy = ''
+const notStarted = () => notStartedWhy || 'Not started.'
+
 async function runJob($: Dollar, name: string, extra: string[] = []) {
   const spec = JOBS[name]
+  notStartedWhy = ''
   if (!spec) return false
   const current = await read($, job)
   if (current?.isRunning) {
+    notStartedWhy = `Not started: ${current.name} is still running (one job at a time; the pane shows it). Run the command again when it ends.`
     $.ui.toast(`model-router: ${current.name} is still running`)
     return false
   }
@@ -1357,6 +1371,7 @@ async function runJob($: Dollar, name: string, extra: string[] = []) {
   try {
     argv = [...spec.argv(await findPython($), where !== ''), ...extra]
   } catch (err) {
+    notStartedWhy = `Not started: ${err instanceof Error ? err.message : String(err)}`
     $.ui.toast(err instanceof Error ? err.message : String(err))
     return false
   }
@@ -1495,7 +1510,7 @@ const EFFORT_RANK: Record<string, number> = { low: 0, medium: 1, high: 2, xhigh:
 const askedOf = (asked: string) => {
   const a = asked.toLowerCase()
   const tier = a.match(/haiku|sonnet|opus|fable/)?.[0], eff = a.match(/\b(low|medium|high|xhigh|max)\b/)?.[1]
-  return { tier: tier ? TIER[tier] : null, effort: eff ? EFFORT_RANK[eff] : null }
+  return { tier: (tier ? TIER[tier] : null) ?? null, effort: (eff ? EFFORT_RANK[eff] : null) ?? null }
 }
 /** Whether the call asks for something dearer than the family's decision: a bigger model, or the same one above the decided
  * effort. 'inherit' is the session's model. A model the widget does not know counts as dearer; the same model with no effort
@@ -1504,8 +1519,11 @@ const askedOf = (asked: string) => {
 const dearer = (asked: string, model: string, effort: string, sessionModel: string): boolean => {
   const a = askedOf(asked === 'inherit' ? sessionModel : asked)
   if (a.tier === null) return true
-  if (a.tier !== TIER[model]) return a.tier > TIER[model]
-  return a.effort !== null && a.effort > EFFORT_RANK[effort]
+  // a decision naming a model or an effort this widget does not rank cannot be compared: the call is left as asked
+  const want = TIER[model], wantEffort = EFFORT_RANK[effort]
+  if (want === undefined) return false
+  if (a.tier !== want) return a.tier > want
+  return a.effort !== null && wantEffort !== undefined && a.effort > wantEffort
 }
 
 type Blocked = { reason: 'override'; model: string; effort: string } | { reason: 'regressed' } | { reason: 'floor'; word: string } | null
@@ -1587,6 +1605,7 @@ export const register: Register = (on, options) => {
   vocab.clear(); ticketsSeen.clear(); vocabSeeded = false; lastSwitchTurn = -100; driftOff = false
   repo = repoOption
   python = ''
+  startArmed = false
 
   on('session.start', async ($, e, next) => {
     projectKey = keyOf(e.cwd)
@@ -1601,7 +1620,11 @@ export const register: Register = (on, options) => {
     void refresh($)
     ensureTick($)
     // Is a newer version published? Asked once a day (tools/upgrade.py keeps the answer a day); the advice line reads it.
-    void (async () => { try { await $.process.run([await findPython($), 'tools/upgrade.py', '--check'], { cwd: repo, env: pyEnv(), timeoutMs: 90000 }) } catch { /* no network, no git: the check waits for the next session */ } })()
+    // Once per loaded module: a session.start fired again (a resume, a clear) would stack a second clock and a second check.
+    if (startArmed) return next(e)
+    startArmed = true
+    // resolveRepo first: on a machine with the install's clone only, `repo` is still the configured path until the first refresh resolved it.
+    void (async () => { try { const py = await findPython($); await resolveRepo($); await $.process.run([py, 'tools/upgrade.py', '--check'], { cwd: repo, env: pyEnv(), timeoutMs: 90000 }) } catch { /* no network, no git: the check waits for the next session */ } })()
     if (refreshMinutes > 0) {
       $.clock.every(Math.max(1, refreshMinutes) * 60000, () => {
         void refresh($)
@@ -1709,10 +1732,13 @@ export const register: Register = (on, options) => {
         const runs = v.runs.map(r => (r.id === a.runId ? { ...r, cost: r.cost + (done.cost ?? 0), failedN: r.failedN + (done.failed ? 1 : 0), stoppedN: r.stoppedN + (done.stopped ? 1 : 0) } : r))
         return { ...v, agents: rest, finished: [...v.finished, done].slice(-200), doneN: v.doneN + 1, doneCost: v.doneCost + (done.cost ?? 0), failedN: v.failedN + (done.failed ? 1 : 0), stoppedN: v.stoppedN + (done.stopped ? 1 : 0), events: [...v.events, ev].slice(-400), runs }
       })
-      if (noRunner && a0) {
+      // A routed agent whose own turn ended in an error or a refusal: the Agent call's result may not say so (a background agent,
+      // a workflow's agent), so the family escalates here as after a failed call.
+      const errored = !!a0 && moved && !!a0.family && a0.family !== 'override' && (e.reason === 'error' || e.reason === 'refusal')
+      if ((noRunner || errored) && a0) {
         const fam = a0.family!
-        await update($, live, v => ({ ...v, escalated: { ...v.escalated, [fam]: 'a routed fix finished without running the tests' }, escalatedAt: { ...v.escalatedAt, [fam]: now }, escalatedRung: { ...(v.escalatedRung ?? {}), [fam]: rungFor(fam) } }))
-        $.ui.toast(`router: ${a0.type} finished without running the tests; ${fam} runs ${stepUpOf(fam) ? 'on the measured step up' : 'as asked'} for half an hour`)
+        await update($, live, v => ({ ...v, escalated: { ...v.escalated, [fam]: errored ? `a routed call ended in ${e.reason === 'error' ? 'an error' : 'a refusal'}` : 'a routed fix finished without running the tests' }, escalatedAt: { ...v.escalatedAt, [fam]: now }, escalatedRung: { ...(v.escalatedRung ?? {}), [fam]: rungFor(fam) } }))
+        $.ui.toast(`router: ${a0.type} ${errored ? 'ended in an error' : 'finished without running the tests'}; ${fam} runs ${stepUpOf(fam) ? 'on the measured step up' : 'as asked'} for half an hour`)
       }
       await closeIdleRuns($)
     }
@@ -1858,14 +1884,14 @@ export const register: Register = (on, options) => {
     if (verb === 'doctor') {
       await showPane($, PANE, 'Model router')
       const started = await runJob($, 'doctor')
-      return { text: started ? 'installation check started; the pane lists each piece as ok or the step to take (python3 tools/status.py --doctor prints the same at a terminal).' : 'Not started.' }
+      return { text: started ? 'installation check started; the pane lists each piece as ok or the step to take (python3 tools/status.py --doctor prints the same at a terminal).' : notStarted() }
     }
     if (verb === 'agents') {
       const j = agentsJob(tail)
       if (!j) return { text: 'agents takes: pin <repository url> | check | update [file.md ...] [--accept-flags] | list. A flagged change is taken only by name with --accept-flags.' }
       await showPane($, PANE, 'Model router')
       const started = await runJob($, j.name, j.extra)
-      return { text: started ? `${JOBS[j.name]!.title} started; the pane shows its output${j.name === 'agents-check' ? '; /router agents update takes the unflagged changes, /router agents update <file> --accept-flags a flagged one you have read' : j.name === 'agents-update' ? '; /router apply then puts the routed model and effort back' : ''}.` : 'Not started.' }
+      return { text: started ? `${JOBS[j.name]!.title} started; the pane shows its output${j.name === 'agents-check' ? '; /router agents update takes the unflagged changes, /router agents update <file> --accept-flags a flagged one you have read' : j.name === 'agents-update' ? '; /router apply then puts the routed model and effort back' : ''}.` : notStarted() }
     }
     if (verb === 'prune') {
       const name = pruneJob(tail)   // every word after the verb: skills move, all revert
@@ -1874,18 +1900,18 @@ export const register: Register = (on, options) => {
       const started = await runJob($, name)
       const verbWords = name.startsWith('prune-skills') ? 'prune skills' : name.startsWith('prune-all') ? 'prune all' : 'prune'
       const hint = name.endsWith('-move') ? `; /router ${verbWords} revert undoes it` : name.endsWith('-revert') ? '' : `; /router ${verbWords} move does it, /router ${verbWords} revert undoes it`
-      return { text: started ? `${JOBS[name]!.title} started; the pane shows its output${hint}` : 'a job is still running; try again when it ends' }
+      return { text: started ? `${JOBS[name]!.title} started; the pane shows its output${hint}` : notStarted() }
     }
     if (verb === 'replay') {
       await showPane($, PANE, 'Model router')
       const started = await runJob($, 'replay', tail ? [tail] : [])
-      return { text: started ? `replay started; the pane prices the last 30 days under ${tail || 'the current routing.json (/router replay <candidate.json> prices another)'}.` : 'Not started.' }
+      return { text: started ? `replay started; the pane prices the last 30 days under ${tail || 'the current routing.json (/router replay <candidate.json> prices another)'}.` : notStarted() }
     }
     const spec = JOBS[verb]
     if (spec) {
       await showPane($, PANE, 'Model router')
       const started = await runJob($, verb)
-      return { text: started ? `${spec.title} started; the pane shows its output.${verb === 'update' ? ' (update is now recheck; both work, upgrade updates the install.)' : ''}` : 'Not started.' }
+      return { text: started ? `${spec.title} started; the pane shows its output.${verb === 'update' ? ' (update is now recheck; both work, upgrade updates the install.)' : ''}` : notStarted() }
     }
     return { text: 'Usage: /router [open | monitor [save [id]] | task start <name>|end | runs [import [--days N] | show <id>] | setup | doctor | check | fetch | recheck | replay [candidate.json] | upgrade | ledger | apply | prune [move|revert] | agents pin <url>|check|update [file] [--accept-flags]|list | pull | routing ask|auto|shadow|off | effort advise|auto|off | mark <note> | prefer <class> <model> <effort> | dismiss <n|id>]' }
   })
@@ -1898,14 +1924,31 @@ export const register: Register = (on, options) => {
     const now = await $.clock.now()
     for (const [k, v] of pendingRoutes) if (now - v.at > PENDING_MS) pendingRoutes.delete(k)
     const key = pendingRoutes.has(e.tool_use_id) ? e.tool_use_id : [...pendingRoutes].find(([, v]) => v.description === e.description && v.prompt === e.prompt)?.[0]
-    const want = key !== undefined ? pendingRoutes.get(key) : undefined
+    let want = key !== undefined ? pendingRoutes.get(key) : undefined
+    const spawnId = e.workflow ? `${e.workflow.runId}:${e.workflow.agentIndex}` : e.tool_use_id   // a workflow's agents share the Workflow call's id
     if (key !== undefined) pendingRoutes.delete(key)
+    // An agent a workflow script starts has no Agent tool call, so nothing above decided it: the decision is made here. Auto
+    // routes it; shadow logs what auto would do; ask leaves it as asked and logs it (a script starts dozens of agents: no
+    // question per agent). The gate, the risk floor and a standing escalation hold as for an Agent call. The engine applies a
+    // rewrite of a workflow agent's model and prompt only.
+    if (!want && e.workflow && !e.fork && !e.resume && routingMode !== 'off') {
+      const s = (await read($, status))?.json
+      const c = s ? decideCall(s, e.subagentType, e.prompt, e.model, undefined, e.parentModel) : null
+      if (c && !c.floor && !escalationOf(await read($, live), c.family, now)) {
+        const decision: Routed['decision'] = routingMode === 'auto' || (routingMode === 'ask' && pressureOn) ? 'auto' : routingMode === 'shadow' ? 'shadow' : 'kept'
+        const to = `${c.model} ${c.effort}`
+        const lvNow = await read($, live)
+        await update($, routed, r => [...r, { at: now, agent: e.subagentType, family: c.family, from: c.asked, to, decision, description: e.description, callId: spawnId, runId: currentRunId(lvNow) }].slice(-50))
+        void logRouted($, c.family, e.subagentType, c.asked, to, decision)
+        if (decision === 'auto') want = { at: now, description: e.description, prompt: e.prompt, model: c.model, effort: c.effort, family: c.family }
+      }
+    }
     const r = await next(want ? { ...e, model: want.model as 'haiku' | 'sonnet' | 'opus' | 'fable', ...(want.family === 'repo_fix' ? { prompt: e.prompt + RUNNER_NOTE } : {}) } : e)
     if (r.agentId) {
       // The decision the Agent call got (the routed log's row for it, minutes old at most): what was asked, what was decided.
       // By the call's id first; by its words only for a row without one, and then within a minute, not an earlier call's
       const rows = [...(await read($, routed))].reverse()
-      const rt = rows.find(x => x.callId !== undefined && x.callId === e.tool_use_id) ?? rows.find(x => x.callId === undefined && x.agent === e.subagentType && x.description === e.description && now - x.at < 60000)
+      const rt = rows.find(x => x.callId !== undefined && x.callId === spawnId) ?? rows.find(x => x.callId === undefined && x.agent === e.subagentType && x.description === e.description && now - x.at < 60000)
       const askedEffort = (e as { effort?: string }).effort ?? ''
       const a: RunningAgent = { id: r.agentId, parent: e.parentAgentId ?? null, type: e.subagentType, description: e.description, model: r.model, effort: want?.effort ?? '', wantEffort: want?.effort ?? null,
         family: want?.family ?? matchFamily(e.subagentType, e.prompt)?.family ?? null, startedAt: 0, lastStepAt: 0, steps: 0, done: null, cost: null, out: 0, failed: false, stopped: false,

@@ -14,7 +14,6 @@ export const STATUS = {
     { file: 'testing-evidence-collector.md', want: 'haiku low', have: null, state: 'absent' }] },
   catalog: { verified_oldest: '2026-10-06', age_days: 26 },
   ledger: { usage_last: '2026-11-01', regress_last: { date: '2026-11-01', claude: '2.1.316' } },
-  timer: { kind: 'systemd', installed: true, next: 'Tue 2026-12-01 09:00:00 EST' },
   advice: ['prices verified 40 days ago: check the sources'],
   usage: { days: 30, since: '2026-10-02', main_total: 517.2, main_out_cost: 133.1,
     main_rows: [{ model: 'claude-opus-5-5', effort: 'medium', msgs: 2152, cost: 258.86, out_cost: 53.1 }],
@@ -82,7 +81,7 @@ export const SPAWN_MOCKS = (on: On, seen: Record<string, unknown>[]) => {
 }
 /** The spawn an Agent call makes, as the engine reports it. */
 export const spawnOf = (call: { tool_use_id?: string; prompt: string; description: string; subagent_type?: string }) =>
-  ({ tool_use_id: call.tool_use_id ?? 'tu', prompt: call.prompt, description: call.description, subagentType: call.subagent_type ?? 'general-purpose', provider: { kind: 'model' }, parentModel: 'claude-fable-5-1' } as const)
+  ({ tool_use_id: call.tool_use_id ?? 'tu', prompt: call.prompt, description: call.description, subagentType: call.subagent_type ?? 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-fable-5-1' } as const)
 /** A path as the test wrote it: the engine on Windows resolves it to D:\\home\\me\\... before the mocks see it. */
 export const posix = (p: string) => p.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')
 export const spawnSeen = (seen: Record<string, unknown>[]) => seen.filter(x => x.tool === '$spawn').at(-1) as { model?: string } | undefined

@@ -13,6 +13,15 @@ For each routing family (a set of benches that measure the same kind of work):
   4. the default is the cheapest candidate at or above the bar by cost per
      success (catalog prices, catalog/price.py); ties go to the faster one.
      The step-up is the next cheapest candidate above the bar with a higher rate.
+  5. --unit task scores a candidate on tasks, not runs: repeats of one task are
+     correlated, so the interval is taken over the family's distinct tasks (the
+     mean per-task rate times the task count), which is wider. --unit run (default)
+     is the rule the routing was decided by; the table's "tasks" figure shows the
+     other one either way, and names the families where a wrong answer is not
+     noticed (RISK: silent), which are the ones worth deciding by task.
+  6. --min-saving (default 0.25): a cheaper candidate takes the default from the
+     best-scoring one only when it costs at least that share less per success;
+     a smaller saving does not pay for moving a family.
 The table also shows pass^k (Anthropic's consistency figure): the chance that
 all k trials of a task succeed, estimated per task as C(c,k)/C(n,k) over its n
 judged runs with c successes, averaged over tasks, with k = the fewest judged
@@ -26,7 +35,7 @@ Writes families[*].default / step_up / decided into routing.json and the
 decision table into ROUTING.md between <!-- decide:start --> and
 <!-- decide:end -->. `--dry-run` prints without writing.
 
-Usage: python3 decide.py [--dry-run] [--margin 0.02] [--min-trials 1] [--rule lower|point] [--prices FILE]
+Usage: python3 decide.py [--dry-run] [--margin 0.02] [--min-trials 1] [--rule lower|point] [--unit run|task] [--min-saving 0.25] [--prices FILE]
 """
 import argparse
 import json
@@ -48,6 +57,9 @@ FAMILIES = {
     'web_research': {'benches': ['web_research'], 'what': 'look up a technical fact on the web and cite a page that states it'},
     'research_synthesis': {'benches': ['research_synthesis'], 'what': 'write a short research note answering three looked-up questions, each claim with the page that states it'},
 }
+# What a wrong answer does: 'loud' when the next step shows it (a test runner, a checklist, a file that is not where the answer
+# said), 'silent' when it reads as right (a fact with a citation, a note). The silent ones are worth deciding by task.
+RISK = {'web_research': 'silent', 'research_synthesis': 'silent'}
 ALIAS = {'claude-haiku-5-5': 'haiku', 'claude-sonnet-5-5': 'sonnet', 'claude-opus-5-5': 'opus', 'claude-fable-5-1': 'fable'}
 
 
@@ -108,6 +120,7 @@ def candidates(cells, fam):
         out[key] = {'n': a['n'], 'success': a['success'], 'not_model': a['not_model'], 'pending': a.get('pending', 0),
                     'rate': (a['success'] / judged) if judged else 0.0,
                     'ci': report.wilson(a['success'], judged), 'k': k, 'pass_k': pk,
+                    'ci_tasks': task_ci(a['per_task']), 'tasks': sum(1 for v in a['per_task'].values() if v[0] > 0),
                     'cost_per_success': (a['cost'] / a['success']) if a['success'] else None,
                     'cost_total': a['cost'], 'wall_mean': statistics.mean(a['walls']) if a['walls'] else None,
                     'trials': {b: len(t) for b, t in a['trials'].items()},
@@ -116,16 +129,28 @@ def candidates(cells, fam):
     return out
 
 
-def score(v, rule):
-    return v['ci'][0] if rule == 'lower' else v['rate']
+def task_ci(per_task):
+    """The 95% Wilson interval with the task as the unit: the mean per-task rate over the judged tasks, at a sample size of
+    the task count. Three repeats of one task are one piece of evidence about it, not three about the family."""
+    rates = [c / n for n, c in per_task.values() if n > 0]
+    return report.wilson(sum(rates), len(rates)) if rates else (None, None)
 
 
-def decide_family(cands, margin, min_trials, rule='lower'):
+def score(v, rule, unit='run'):
+    if rule != 'lower':
+        return v['rate']
+    return v['ci_tasks'][0] if unit == 'task' and v.get('ci_tasks', (None,))[0] is not None else v['ci'][0]
+
+
+def decide_family(cands, margin, min_trials, rule='lower', unit='run', min_saving=0.0):
     ok = {k: v for k, v in cands.items() if v['covers'] and min(v['trials'].values()) >= min_trials and v['cost_per_success'] is not None}
     if not ok:
         return None, None, None
-    bar = max(score(v, rule) for v in ok.values()) - margin
-    above = sorted((k for k, v in ok.items() if score(v, rule) >= bar),
+    top = max(ok, key=lambda k: (score(ok[k], rule, unit), -ok[k]['cost_per_success']))   # the best-scoring candidate, the cheaper on a tie
+    bar = score(ok[top], rule, unit) - margin
+    # a cheaper candidate moves the family only for a saving worth the move: at least min_saving of the best-scoring one's cost
+    worth = lambda k: k == top or ok[k]['cost_per_success'] <= ok[top]['cost_per_success'] * (1 - min_saving)
+    above = sorted((k for k, v in ok.items() if score(v, rule, unit) >= bar and worth(k)),
                    key=lambda k: (ok[k]['cost_per_success'], ok[k]['wall_mean'] if ok[k]['wall_mean'] is not None else math.inf))   # no wall time is not the fastest
     best = above[0]
     # step-up: the cheapest candidate above the bar that is more reliable than the default. (The widget's escalation rung, where a
@@ -146,7 +171,9 @@ def fmt_cand(k, v):
     cps = f"${v['cost_per_success']:.4f}" if v['cost_per_success'] is not None else 'no success'
     ci = f"{v['ci'][0]:.2f}-{v['ci'][1]:.2f}" if v['ci'][0] is not None else '-'
     pk = f", pass^{v['k']} {v['pass_k']:.2f}" if v['k'] > 1 else ''
-    return f"{ALIAS.get(k[0], k[0])} {k[1]} {v['success']}/{v['n'] - v['not_model']} ({v['rate']:.3f}, CI {ci}{pk}) {cps} {v['wall_mean']:.0f} s{lost}{pend}"
+    wall = f"{v['wall_mean']:.0f} s" if v['wall_mean'] is not None else 'no wall time'
+    tk = f", by task {v['ci_tasks'][0]:.2f}-{v['ci_tasks'][1]:.2f} over {v['tasks']}" if v.get('ci_tasks', (None,))[0] is not None else ''
+    return f"{ALIAS.get(k[0], k[0])} {k[1]} {v['success']}/{v['n'] - v['not_model']} ({v['rate']:.3f}, CI {ci}{tk}{pk}) {cps} {wall}{lost}{pend}"
 
 
 def plan_new_models(cat, fams_decided, cells):
@@ -187,6 +214,10 @@ def main():
     ap.add_argument('--min-trials', type=int, default=1)
     ap.add_argument('--rule', default='lower', choices=['lower', 'point'],
                     help='score a candidate by the Wilson 95%% lower bound of its rate (default) or by the rate itself')
+    ap.add_argument('--unit', default='run', choices=['run', 'task'],
+                    help='the unit of the interval: every judged run (default), or the distinct tasks (wider: repeats of a task are correlated)')
+    ap.add_argument('--min-saving', type=float, default=0.25,
+                    help='the share of the best-scoring candidate\'s cost per success a cheaper one must save to take the default')
     ap.add_argument('--prices', type=Path, default=None)
     ap.add_argument('--runs', type=Path, default=HERE / 'runs')
     args = ap.parse_args()
@@ -197,14 +228,14 @@ def main():
         n_tasks[bench] |= {x['id'] for x in rows}
 
     decided, lines = {}, []
-    lines.append(f'| Family | Default | Needs | Rate (judged runs) | 95% CI | pass^k | Cost per success | Step-up | Bar ({args.rule}) | Candidates |')
-    lines.append('|---|---|---|---|---|---|---|---|---|---|')
+    lines.append(f'| Family | Wrong answer | Default | Needs | Rate (judged runs) | 95% CI | pass^k | Cost per success | Step-up | Bar ({args.rule}) | Candidates |')
+    lines.append('|---|---|---|---|---|---|---|---|---|---|---|')
     for name, fam in FAMILIES.items():
         cands = candidates(cells, fam)
-        bar, best, second = decide_family(cands, args.margin, args.min_trials, args.rule)
+        bar, best, second = decide_family(cands, args.margin, args.min_trials, args.rule, args.unit, args.min_saving)
         if best is None:
             decided[name] = {'default': None, 'why': 'no candidate covers every bench with enough trials'}
-            lines.append(f'| {name} | none | | | | | | | | {len(cands)} partial |')
+            lines.append(f'| {name} | {RISK.get(name, "loud")} | none | | | | | | | | {len(cands)} partial |')
             continue
         eff, needs = split_effort(best[1])
         v = cands[best]
@@ -223,7 +254,7 @@ def main():
         decided[name] = d
         su = f"{d['step_up']['model']} {d['step_up']['effort']} (${d['step_up']['cost_per_success']:.3f})" if d['step_up'] else 'none'
         pk = f"pass^{v['k']} {v['pass_k']:.2f}" if v['k'] > 1 else '1 trial'
-        lines.append(f"| {name} | **{d['default']['model']}**, {eff} | {', '.join(needs) or '-'} | {v['success']}/{v['n'] - v['not_model']} = {v['rate']:.3f} | {v['ci'][0]:.2f}-{v['ci'][1]:.2f} | {pk} | ${v['cost_per_success']:.4f} | {su} | {bar:.3f} | "
+        lines.append(f"| {name} | {RISK.get(name, 'loud')} | **{d['default']['model']}**, {eff} | {', '.join(needs) or '-'} | {v['success']}/{v['n'] - v['not_model']} = {v['rate']:.3f} | {v['ci'][0]:.2f}-{v['ci'][1]:.2f} | {pk} | ${v['cost_per_success']:.4f} | {su} | {bar:.3f} | "
                      + '; '.join(fmt_cand(k, c) for k, c in sorted(cands.items()) if c['covers']) + ' |')
     plan = plan_new_models(cat, decided, cells)
     table = '\n'.join(lines)
@@ -257,7 +288,7 @@ def main():
         cands = candidates(cells, fam)
         bar = d['bar']
         anth = sorted((k for k, v in cands.items() if v['covers'] and v['cost_per_success'] is not None
-                       and score(v, args.rule) >= bar and k[0] in ALIAS),
+                       and score(v, args.rule, args.unit) >= bar and k[0] in ALIAS),
                       key=lambda k: (cands[k]['cost_per_success'], cands[k]['wall_mean'] or 0))
         if not anth:
             continue
@@ -268,14 +299,15 @@ def main():
                                       f"cannot name; applied the cheapest Anthropic candidate above the bar instead")
         else:
             route.pop('note_provider', None)
-    j['decided_by'] = f'decide.py --margin {args.margin} --min-trials {args.min_trials} --rule {args.rule} (catalog prices)'
+    j['decided_by'] = f'decide.py --margin {args.margin} --min-trials {args.min_trials} --rule {args.rule} --unit {args.unit} --min-saving {args.min_saving} (catalog prices)'
     j['plan_for_unmeasured_models'] = plan
     rp.write_text(json.dumps(j, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
     md = HERE / 'ROUTING.md'
     text = md.read_text(encoding='utf-8')
     block = (f'<!-- decide:start -->\n_Generated by `python3 decide.py` (margin {args.margin}, min trials {args.min_trials}, rule {args.rule}, catalog prices). '
              f'Rate = successes over judged runs; runs the harness lost are retried, not judged. CI = 95% Wilson interval of the rate; '
-             f'with rule `lower` the bar is the best lower bound minus the margin, so thin evidence cannot win. '
+             f'with rule `lower` the bar is the best lower bound minus the margin, so thin evidence cannot win; "by task" is the interval over distinct tasks (unit {args.unit} decided); '
+             f'a cheaper candidate takes the default only for a saving of {args.min_saving:.0%} or more. '
              f'pass^k = chance that all k trials of a task succeed, k = trials per task._\n\n{table}\n<!-- decide:end -->')
     if '<!-- decide:start -->' in text:
         text = re.sub(r'<!-- decide:start -->.*?<!-- decide:end -->', lambda m: block, text, flags=re.S)

@@ -30,18 +30,19 @@ export type StatusJson = {
   /** the checkout's widget version (mod/.claude-plugin/plugin.json) and whether tag v<version> exists */
   widget?: { version: string | null; tagged: boolean | null }
   ledger: { usage_last: string | null; regress_last: { date: string | null; claude: string | null } | null }
-  timer: { kind: string; installed?: boolean; next?: string; note?: string }
   advice: string[]
   usage?: Usage
   suggestions?: Suggestion[]
   changes?: { events: Change[]; realized: Realized | null; history?: Realized[] }
+  /** tools/savings.py: the months against the first one and the open saving beside its peak; `lines` is the table as text. */
+  savings?: { baseline: string | null; saved_total: number; lines: string[]; open: { now: number; peak: number; peak_at: string } | null }
   learned?: { cells: LearnedCell[]; sessions: LearnedSession[]; threshold: number }
   /** the window in weekly slots, oldest first */
   slots?: { since: string; until: string; spend: number; calls: number; struggled: number; routed: number }[]
   /** what the router rewrote in the window, from its own log */
   routed_window?: { n: number; kept: number }
   overrides?: Record<string, Record<string, Override>>
-  thresholds?: { price_days: number; ledger_days: number; regress_days: number }
+  thresholds?: { price_days: number; ledger_days: number; regress_days: number; prefix_tokens?: number }
   /** models in the window's rows that no family has receipts for */
   unmeasured_models?: { model: string; msgs: number; cost: number }[]
 }

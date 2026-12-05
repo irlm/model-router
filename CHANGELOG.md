@@ -3,6 +3,56 @@
 The widget's version is `mod/.claude-plugin/plugin.json`; the directory publishes a new version when it
 rises. Earlier versions are the `widget x.y.z:` commits in the git log.
 
+## 0.35.0 — 2026-12-05
+
+- **What was reached stays in view.** The pane's "up to $N less" is what is still open, so it falls as the suggestions are applied
+  and the 30-day window moves past the dear weeks; the per-change figure needs its change inside the window, and a change of
+  2026-11-02 had left it. `tools/savings.py` keeps the other half in `~/.claude/model-router/savings.json`: each month of the
+  person's own sessions (messages, cost, tokens by kind), and the same tokens, kind by kind, at the first month's price per
+  token. Volume and the cache share cancel out; what is left is the price of a token, the model mix (fewer tokens for the same
+  work are not counted: a floor). A month stays on record after Claude Code has deleted its transcripts. The suggestions' open
+  total is recorded once a day and shown beside the most it has been. In the status text, the pane (the table in full, two lines
+  otherwise), the status line (`$400 less since 2026-09`) and the monthly ledger. One scan of the transcripts a day.
+- **A workflow script's agents are routed.** They have no Agent tool call, so the decision is made on `agent.spawn` (`e.workflow`):
+  auto routes, shadow logs, ask leaves the agent as asked and logs it (a script starts dozens: no question per agent). The gate,
+  the risk floor and a standing escalation hold as for an Agent call. The engine applies a hook's model and prompt to a workflow
+  agent, nothing else (the engine's types, 2.1.337). GAPS item 15.
+- A routed agent whose own turn ends in an error or a refusal escalates its family, whatever the Agent call's result said (a
+  background agent, a workflow's agent). The report of `/router monitor save` is written under the session's folder, as the
+  export of a saved run is. GAPS item 12.
+- `decide.py`: every candidate shows its interval by task beside the one by run (repeats of a task are correlated), the table
+  names the families where a wrong answer reads as right (`silent`: web_research, research_synthesis), `--unit task` decides by
+  the task interval, and `--min-saving` (0.25) keeps a cheaper candidate from taking the default for a saving not worth the
+  move. With the defaults the routing is what it was; `--unit task` would move web_research from haiku to sonnet (0.87 against
+  0.83 over 26 tasks) and nothing else: not applied, the person's call. A cell with no wall times no longer raises. GAPS item 16.
+- Removed: the monthly systemd timer (`tools/ledger.sh`, `tools/install_ledger_timer.sh`, the pane's `timer:` line, its advice).
+  The widget writes the ledger itself since 0.31.0, and a unit installed before 0.34.0 called `ledger.sh --commit`, an argument
+  the ledger no longer takes: it would have failed on the 1st. `systemctl --user disable --now model-router-ledger.timer`
+  removes one. Also removed: the finished plan under `docs/superpowers/`.
+- One command runner for `status.py` and `upgrade.py` (`claude_home.sh`); the prefix size reaches the widget from `status.py`
+  (it was written in both); a benchmark session is told from the person's own by a name part, not a substring
+  (`local.is_bench`: `my-scratchpads` is not `scratchpad`). GAPS items 12 and 13.
+- The `{ deny }` a skipped call returns at the hard line is the engine's documented shape for `tool.call` (the model reads the
+  text as an error result): GAPS item 11, settled from the types. The tests' spawn mocks carry the engine's current shape
+  (`provider`, `background`, `fork`): 117 type warnings from `claude plugin validate` down to 25, none in the widget. GAPS item 20.
+
+## 0.34.2 — 2026-12-05
+
+- A command given while another job runs says which one: `Not started: usage ledger is still running (one job at a time; the pane
+  shows it). Run the command again when it ends.` Until now the answer was `Not started.` with the reason in a toast only. Seen on
+  an upgrade from 0.24.0: the new widget wrote its first ledger by itself right after `/reload-plugins`, and the `/router upgrade`
+  typed next met it. A missing Python is said the same way.
+- The refresh clock and the upgrade check are armed once per loaded module: a `session.start` fired again stacked a second clock
+  (GAPS item 12). The check resolves the checkout first, so a machine with the install's clone only does not run it in the
+  configured path that is not there.
+- `dearer` leaves a call as asked when the decision names a model or an effort the widget does not rank (it compared against
+  `undefined`, which gave the same answer by accident; the four type warnings of `claude plugin validate` in the widget are gone).
+- The pane's advice and `/router doctor` name another `PreToolUse` hook in `settings.json` whose matcher names Agent or Task (a
+  second router, a gate that demands a model): both see each call and which one's model wins is not documented. A catch-all
+  matcher is not counted. From the field (tzachbon/claude-model-router-hook says so of its own hook).
+- The READMEs say how an install older than 0.30.0 is upgraded (it has no `/router upgrade` and no "newer version" line): the two
+  `claude plugin` commands, or `python3 tools/upgrade.py` from a checkout; any version goes straight to the newest.
+
 ## 0.34.1 — 2026-12-01
 
 - The default branch is `main` (renamed from `master` on GitHub). An install's clone, or a checkout of your own, still on `master`

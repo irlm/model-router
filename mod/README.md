@@ -357,6 +357,23 @@ name and would fail otherwise), and the pane says "the branch master tracks orig
 `master` stays on GitHub as a mirror of `main` while installs catch up; by hand, the same fix is
 `git branch -m master main && git fetch origin && git branch -u origin/main main && git remote set-head origin -a`.
 
+#### Upgrading an old install
+
+`claude plugin list` shows the installed version under `model-router@model-router`. An install older than
+0.30.0 has no `/router upgrade` command and no "newer version" line in the pane, so nothing in the session
+says it is behind. Versions are not stepped through: either way below goes from any version straight to the
+newest (0.24.0 to 0.34.1 on 2026-12-05).
+
+- At a terminal, with nothing but the `claude` CLI: the two commands below (`marketplace update`, then
+  `plugin update`).
+- From a checkout of this repository: `python3 tools/upgrade.py`. It runs the same two commands against the
+  installed marketplace (not against the checkout), repairs a clone whose branch is gone first, and ends with
+  the line `model-router <old> -> <new>`.
+
+Then restart Claude Code, or `/reload-plugins` in each open session, and run `/router doctor`: a piece that a
+newer version added shows as `to do` with its step (`/router setup` again when the routed agent files
+changed). The overrides, the change log and the ledger under `~/.claude/model-router` are kept.
+
 The widget has two parts that update separately: the mod (the pane, the status line, the router
 hook: the code Claude Code loads at start) and the repository it reads (the scripts, the routing,
 the prices, the results). From a terminal on any machine:
@@ -548,6 +565,29 @@ re-reading it costs per turn from the warning size on: `ctx 240k ($0.06/turn re-
 counts the switches seen and compacted. The same holds in the desktop app and VS Code: a new
 window or tab is a new session, and that is the cheap way.
 
+### What was reached, month by month
+
+The suggestions say what is still open ("up to $87 less"). That figure falls as you apply them and as the
+30-day window moves past the dear weeks, so a routing that works leaves the pane with less to show. The
+record that does not fall is `~/.claude/model-router/savings.json` (`python3 tools/savings.py` prints it):
+
+```
+  month       spent   msgs   $/msg  $/Mtok  at 2026-09    difference
+  2026-09     $1200   4000   0.300    0.60       $1200      baseline
+  2026-10      $450   3000   0.150    0.45        $600    saved $150
+  since 2026-09: $400 less than the same tokens at 2026-09's prices
+  still open: up to $87 of the last 30 days' $722; the most it has been: $900 on 2026-10-12
+```
+
+Each month's tokens are priced, kind by kind (input, output, cache read, cache write), at the price per
+token the first month paid for that kind (the first month with 200 messages). How much you worked cancels
+out, and so does how much was read from the cache: the difference is the price of a token, which is the
+model mix. A lower effort or a smaller context spends fewer tokens for the same work; that is not in the
+figure, so it is a floor. A month stays on record after Claude Code has deleted its transcripts. "Still
+open" is the suggestions' upper total, written once a day, beside the most it has been: the fall is what
+was applied, or is no longer spent. The status line carries the total (`$400 less since 2026-09`), the
+monthly ledger the table. Catalog prices throughout: on a subscription they are headroom, not a bill.
+
 ### After a change: what was really saved
 
 A projected saving is the benchmark's number applied to your window. After a change, the pane
@@ -643,8 +683,8 @@ print "Python was not found" and fail; the mod skips a name that does not answer
 tries the next, down to `py`, the launcher the python.org installer adds. When none answers, the
 status line says `no Python 3 on PATH`, and the "Python command" option names the one to use.
 The widget writes the monthly ledger itself on any OS: when this machine's last ledger is a month old,
-or it never wrote one, a refresh runs `tools/ledger.py` once that day (what the Linux systemd timer,
-`tools/install_ledger_timer.sh`, did; it still works and is no longer needed). The entry is written under
+or it never wrote one, a refresh runs `tools/ledger.py` once that day (the Linux systemd timer that
+did it before is removed in 0.35.0). The entry is written under
 `~/.claude/model-router/ledger/` on any checkout, the install's clone included, and nothing is committed:
 the repository is public. Re-check can run
 web_research, which needs only the `claude` CLI; the kernel families need Linux, and repo_fix

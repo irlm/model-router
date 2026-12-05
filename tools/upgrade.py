@@ -24,7 +24,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -41,13 +40,7 @@ CHECK_TTL = 24 * 3600
 
 
 def sh(argv, cwd=None, timeout=120):
-    """(rc, stdout, stderr); a missing program or a timeout is rc 127 with the reason in stderr."""
-    try:
-        p = subprocess.run(argv, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout,
-                           encoding='utf-8', errors='replace')
-        return p.returncode, p.stdout.strip(), p.stderr.strip()
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return 127, '', str(e)
+    return claude_home.sh(argv, cwd, timeout)
 
 
 def read_json(path):

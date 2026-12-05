@@ -153,8 +153,8 @@ decision there.
 - A new family measured: add a row here and to `routing.json`, then `apply_agents.py`.
 - A Claude Code update, or monthly: `python3 regress.py` runs each decided default on a sample of its
   own tasks and flags a family whose successes are improbable under the decided rate; it records the
-  binary's version and the prefix. `tools/ledger.sh` writes what the machine actually ran (subagent
-  calls by type, tokens and cost by model) to `ledger/`, so the routing is checked against use.
+  binary's version and the prefix. `tools/ledger.py` writes what the machine actually ran (subagent
+  calls by type, tokens and cost by model) to `~/.claude/model-router/ledger/`, so the routing is checked against use.
 
 ## What v1 does not decide
 

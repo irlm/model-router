@@ -358,6 +358,19 @@ test('auto mode runs an Explore call on haiku low, the measured find_feature def
   expect(text).toContain('Explore: inherit -> haiku low  [find_feature] auto  find the parser')
 })
 
+test('an agent a workflow script starts has no Agent call: auto routes it on the spawn, ask leaves it as asked and logs it', { options: { routing: 'auto' } }, async ($, on) => {
+  const seen: Record<string, unknown>[] = []
+  ROUTING_MOCKS(on, seen, 'deny')
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  await $.agent.spawn({ ...spawnOf(EXPLORE), tool_use_id: 'tu-wf', workflow: { runId: 'wf_abc123', agentIndex: 1 } } as never)
+  expect(spawnSeen(seen)?.model).toBe('haiku')
+  expect((await $.command.run({ ...RUN, command: 'router', args: 'check' })).text).toContain('Explore: inherit -> haiku low  [find_feature] auto  find the parser')
+  await $.command.run({ ...RUN, command: 'router', args: 'routing ask' })
+  await $.agent.spawn({ ...spawnOf(EXPLORE), tool_use_id: 'tu-wf', workflow: { runId: 'wf_abc123', agentIndex: 2 } } as never)
+  expect(spawnSeen(seen)?.model).toBe(undefined)
+})
+
 test('a research report (unmeasured) and a routed agent already on haiku low are left alone', { options: { routing: 'auto' } }, async ($, on) => {
   const seen: Record<string, unknown>[] = []
   ROUTING_MOCKS(on, seen, 'deny')
@@ -577,7 +590,7 @@ test('the run monitor: the main session at the root, each agent a box under its 
   on('ui.close', () => ({ value: undefined }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ ...RUN, command: 'router', args: 'check' })
-  const SPAWN = { tool_use_id: 'tm1', prompt: 'Find where the config file is parsed and report the function. ' + 'x'.repeat(70000), description: 'find the parser', subagentType: 'Explore', provider: { kind: 'model' }, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' } as const
+  const SPAWN = { tool_use_id: 'tm1', prompt: 'Find where the config file is parsed and report the function. ' + 'x'.repeat(70000), description: 'find the parser', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' } as const
   await $.agent.spawn(SPAWN)
   await $.agent.spawn({ ...SPAWN, tool_use_id: 'tm2', description: 'look up the RFC', subagentType: 'Web Researcher', prompt: 'What is the RFC number of TLS 1.3?', parentAgentId: 'm1' })
   await drain($.turn.step({ turnId: 'tm1', index: 0, model: 'claude-haiku-5-5', effort: 'low', messageCount: 1, agentId: 'm1' }))
@@ -665,7 +678,7 @@ test('the run monitor before any agent: the main session drawn alone, WORKING wh
   expect(text).toMatch(/● IDLE\s+1 turn · /)
   expect(text).toMatch(/\[IDLE since \d\d:\d\d:\d\d\]/)
   // a run of two agents ends: the finished ones keep their tail, and the main session's panel is back beside them
-  const SPAWN = { tool_use_id: 'mq1', prompt: 'Find where the config is parsed.', description: 'find the parser', subagentType: 'Explore', provider: { kind: 'model' }, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' } as const
+  const SPAWN = { tool_use_id: 'mq1', prompt: 'Find where the config is parsed.', description: 'find the parser', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' } as const
   await $.agent.spawn(SPAWN)
   await $.agent.spawn({ ...SPAWN, tool_use_id: 'mq2', description: 'find the loader' })
   ;({ text } = await $.command.run({ ...RUN, command: 'router', args: 'monitor' }))
@@ -690,7 +703,7 @@ test('the run monitor pane draws the graph: a box per agent in its state colour,
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.close', () => ({ value: undefined }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const SPAWN = { tool_use_id: 'tp1', prompt: 'Find where the config file is parsed and report the function. ' + 'x'.repeat(70000), description: 'find the parser', subagentType: 'Explore', provider: { kind: 'model' }, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' } as const
+  const SPAWN = { tool_use_id: 'tp1', prompt: 'Find where the config file is parsed and report the function. ' + 'x'.repeat(70000), description: 'find the parser', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' } as const
   await $.agent.spawn(SPAWN)
   await $.agent.spawn({ ...SPAWN, tool_use_id: 'tp2', description: 'look up the RFC', subagentType: 'Web Researcher', prompt: 'What is the RFC number of TLS 1.3?', parentAgentId: 'p1' })
   await drain($.turn.step({ turnId: 'tp1', index: 0, model: 'claude-haiku-5-5', effort: 'low', messageCount: 1, agentId: 'p1' }))
@@ -743,7 +756,7 @@ test('runs: the agents a prompt spawned are one run, saved when its last agent e
   await $.session.start({ cwd: '/work/proj', surface: 'terminal', isInteractive: true })
   // run 1: a prompt spawns two agents; the run ends and is saved when the second one ends
   await $.turn.start({ text: 'find where the parser loads the schema', turnId: 't1' })
-  const SPAWN = { tool_use_id: 'tr1', prompt: 'Find where the config file is parsed and report the function.', description: 'find the parser', subagentType: 'Explore', provider: { kind: 'model' }, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' } as const
+  const SPAWN = { tool_use_id: 'tr1', prompt: 'Find where the config file is parsed and report the function.', description: 'find the parser', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' } as const
   await $.agent.spawn(SPAWN)
   await $.agent.spawn({ ...SPAWN, tool_use_id: 'tr2', description: 'look up the RFC', subagentType: 'Web Researcher', prompt: 'What is the RFC number of TLS 1.3?' })
   let { text } = await $.command.run({ ...RUN, command: 'router', args: 'monitor' })
@@ -781,7 +794,7 @@ test('runs: the agents a prompt spawned are one run, saved when its last agent e
   expect(writes.length).toBe(2)
   // the report of the current run into the project
   ;({ text } = await $.command.run({ ...RUN, command: 'router', args: 'monitor save' }))
-  expect(text).toMatch(/^report written: docs\/runs\/\d{4}-\d\d-\d\d-cache-invalidation-bug\.md/)
+  expect(text).toMatch(/^report written: \S*\/work\/proj\/docs\/runs\/\d{4}-\d\d-\d\d-cache-invalidation-bug\.md/)
   const report = writes[2].text
   expect(report).toContain('# Agent run: cache invalidation bug')
   expect(report).toContain('| 03 | Explore | haiku |')
@@ -822,7 +835,7 @@ test('the agents block: a spawned agent is one row with its model, family and st
   on('agent.spawn', (_, e) => ({ model: e.model ?? 'claude-fable-5-1', agentId: `a${++n}` }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ ...RUN, command: 'router', args: 'check' })
-  const SPAWN = { tool_use_id: 'tu1', prompt: 'Find where the config file is parsed and report the function.', description: 'find the parser', subagentType: 'Explore', provider: { kind: 'model' }, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' } as const
+  const SPAWN = { tool_use_id: 'tu1', prompt: 'Find where the config file is parsed and report the function.', description: 'find the parser', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' } as const
   await $.agent.spawn(SPAWN)
   await $.agent.spawn({ ...SPAWN, tool_use_id: 'tu2', description: 'look up the RFC', subagentType: 'Web Researcher', prompt: 'What is the RFC number of TLS 1.3?', parentAgentId: 'a1' })
   await drain($.turn.step({ turnId: 'ta1', index: 0, model: 'claude-haiku-5-5', effort: 'low', messageCount: 1, agentId: 'a1' }))
@@ -946,7 +959,7 @@ test('a forked skill (/code-review runs as a fork of the session, not an Agent c
   ;({ text } = await $.command.run({ ...RUN, command: 'router', args: 'monitor' }))
   expect(text).not.toContain('02 ')
   // a fork launched from inside an agent hangs under its launcher
-  const sp = await $.agent.spawn({ tool_use_id: 'tg1', prompt: 'Review the change and run the checks.', description: 'review with checks', subagentType: 'general-purpose', provider: { kind: 'model' }, parentModel: 'claude-fable-5-1' })
+  const sp = await $.agent.spawn({ tool_use_id: 'tg1', prompt: 'Review the change and run the checks.', description: 'review with checks', subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-fable-5-1' })
   await drain($.turn.step({ turnId: 'g-t1', index: 0, model: 'claude-fable-5-1', effort: 'high', messageCount: 1, agentId: sp.agentId }))
   await $.tool.call({ tool: 'Skill', skill: 'code-review', args: 'low', agentId: sp.agentId })
   await drain($.turn.step({ turnId: 'fkt2', index: 0, model: 'claude-fable-5-1', effort: 'high', messageCount: 1, agentId: 'fork-2' }))
@@ -966,7 +979,7 @@ test('a deep tree: the pane keeps the boxes as a staircase when the grid would n
   on('ui.close', () => ({ value: undefined }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ ...RUN, command: 'router', args: 'check' })
-  const base = { provider: { kind: 'model' }, parentModel: 'claude-fable-5-1' } as const
+  const base = { provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-fable-5-1' } as const
   const a1 = await $.agent.spawn({ ...base, tool_use_id: 'd1', subagentType: 'general-purpose', description: 'review the change', prompt: 'Review the change with a real check.' })
   const a2 = await $.agent.spawn({ ...base, tool_use_id: 'd2', subagentType: 'general-purpose', description: 'verify the claim', prompt: 'Run the tests and report.', parentAgentId: a1.agentId })
   const a3 = await $.agent.spawn({ ...base, tool_use_id: 'd3', subagentType: 'Explore', description: 'find the callers', prompt: 'Find every caller.', parentAgentId: a2.agentId, model: 'claude-haiku-5-5' })
@@ -1006,7 +1019,7 @@ test('the timeline: the day as one bar per run with the lens on the run shown, t
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ ...RUN, command: 'router', args: 'check' })
   await $.turn.start({ text: 'find the parser and check it', turnId: 'tt1' })
-  const base = { provider: { kind: 'model' }, parentModel: 'claude-fable-5-1' } as const
+  const base = { provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-fable-5-1' } as const
   const a1 = await $.agent.spawn({ ...base, tool_use_id: 'tl-1', subagentType: 'general-purpose', description: 'check the parser', prompt: 'Run the parser tests and report.' })
   const a2 = await $.agent.spawn({ ...base, tool_use_id: 'tl-2', subagentType: 'Explore', description: 'find the parser', prompt: 'Find the parser.', parentAgentId: a1.agentId, model: 'claude-haiku-5-5' })
   await $.tool.call({ tool: 'Bash', command: 'python3 -m pytest -q', agentId: a1.agentId })
@@ -1161,7 +1174,7 @@ test("a secret in a subagent's Bash line or answer is redacted before the monito
   on('ui.close', () => ({ value: undefined }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ ...RUN, command: 'router', args: 'check' })
-  await $.agent.spawn({ tool_use_id: 'tr1', prompt: 'Find where the config file is parsed.', description: 'find the parser', subagentType: 'Explore', provider: { kind: 'model' }, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' })
+  await $.agent.spawn({ tool_use_id: 'tr1', prompt: 'Find where the config file is parsed.', description: 'find the parser', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-fable-5-1', model: 'claude-haiku-5-5' })
   await $.tool.call({ tool: 'Bash', command: 'curl -H "Authorization: Bearer sk-ant-abcdef0123456789" https://api.example/v1', agentId: 'r1' })
   await $.tool.call({ tool: 'Bash', command: 'GITHUB_TOKEN=ghp_ZZZZZZZZZZZZZZZZ gh api repos', agentId: 'r1' })
   await $.tool.call({ tool: 'WebFetch', url: 'https://x.example/data?api_key=0123456789abcdef&page=2', agentId: 'r1' })
@@ -1366,6 +1379,38 @@ test('/router replay prices the window under the current routing or a candidate 
   expect(argvs.filter(a => a.includes('tools/update.py --sample 6')).length).toBe(2)
 })
 
+test('what was reached stays in view: the months against the first one in the pane, the total in the status line', async ($, on) => {
+  const seen: Record<string, unknown>[] = []
+  const savings = { baseline: '2026-09', saved_total: 400, open: { now: 87, peak: 900, peak_at: '2026-10-12' },
+    lines: ["by month, your own sessions: the same tokens at 2026-09's price per token", '  2026-10  $450  saved $150', '  since 2026-09: $400 less', '  still open: up to $87; the most it has been: $900 on 2026-10-12'] }
+  const pinned: (string | undefined)[] = []
+  CUSTOM_MOCKS(on, seen, { ...STATUS, savings }, { now: Date.parse('2026-11-05T12:00:00Z') }, pinned)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const { text } = await $.command.run({ ...RUN, command: 'router', args: 'check' })
+  expect(text).toContain('since 2026-09: $400 less')
+  expect(text).toContain('the most it has been: $900 on 2026-10-12')
+  expect(pinned.at(-1)).toContain('$400 less since 2026-09')
+})
+
+test('a command given while another job runs says which job and to try again; it starts once that job ended', { options: { routing: 'auto' } }, async ($, on) => {
+  const argvs: string[] = []
+  CUSTOM_MOCKS(on, [], STATUS, { now: 1_762_000_000_000 }, [], null, argvs)
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await settled()
+  let { text } = await $.command.run({ ...RUN, command: 'router', args: 'ledger' })
+  expect(text).toContain('started')
+  ;({ text } = await $.command.run({ ...RUN, command: 'router', args: 'upgrade' }))   // the ledger's loop has not ended yet
+  expect(text).toContain('Not started: ')
+  expect(text).toContain('is still running')
+  expect(argvs.some(a => a.endsWith('tools/upgrade.py'))).toBe(false)
+  await settled()
+  ;({ text } = await $.command.run({ ...RUN, command: 'router', args: 'upgrade' }))
+  expect(text).toContain('upgrade the install started')
+  await settled()
+  expect(argvs.some(a => a.endsWith('tools/upgrade.py'))).toBe(true)
+})
+
 test('the hard pressure line: an unmeasured Agent call is asked about and can be skipped; a measured one is still routed', { options: { routing: 'ask' } }, async ($, on) => {
   const seen: Record<string, unknown>[] = []
   const clock = { now: 1_762_000_000_000 }
@@ -1394,7 +1439,7 @@ test("the Routing frame says when an agent paid mostly for the prefix: the small
   on('ui.close', () => ({ value: undefined }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ ...RUN, command: 'router', args: 'check' })
-  const sp = await $.agent.spawn({ tool_use_id: 'tp1', prompt: 'What is the RFC number of TLS 1.3?', description: 'look up the RFC', subagentType: 'general-purpose', provider: { kind: 'model' }, parentModel: 'claude-opus-5-5', model: 'claude-opus-5-5' })
+  const sp = await $.agent.spawn({ tool_use_id: 'tp1', prompt: 'What is the RFC number of TLS 1.3?', description: 'look up the RFC', subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-opus-5-5', model: 'claude-opus-5-5' })
   await drain($.turn.step({ turnId: 'tp1', index: 0, model: 'claude-opus-5-5', effort: 'low', messageCount: 1, agentId: sp.agentId }))
   await $.turn.complete({ answer: 'RFC 8446', durationMs: 1000, isAborted: false, turnId: 'tp1', reason: 'answer', agentId: sp.agentId, usage: { model: 'claude-opus-5-5', input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 23000, cache_creation_input_tokens: 0 } })
   const { text } = await $.command.run({ ...RUN, command: 'router', args: 'monitor' })

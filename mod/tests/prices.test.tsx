@@ -14,7 +14,7 @@ test('the monitor prices an agent on claude-opus-5 at the catalog rate for that 
   on('ui.close', () => ({ value: undefined }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ ...RUN, command: 'router', args: 'check' })
-  const v = await $.agent.spawn({ tool_use_id: 'tp1', prompt: 'Review the design of the parser module.', description: 'review the parser', subagentType: 'general-purpose', provider: { kind: 'model' }, parentModel: 'claude-opus-5', model: 'claude-opus-5' })
+  const v = await $.agent.spawn({ tool_use_id: 'tp1', prompt: 'Review the design of the parser module.', description: 'review the parser', subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, background: false, fork: false, parentModel: 'claude-opus-5', model: 'claude-opus-5' })
   await $.turn.complete({ answer: 'done', durationMs: 1000, isAborted: false, turnId: 'tp1', reason: 'answer', agentId: v.agentId, usage: { model: 'claude-opus-5', input_tokens: 1_000_000, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })
   const { text } = await $.command.run({ ...RUN, command: 'router', args: 'monitor' })
   expect(text).toContain('1 done ($5.00)')

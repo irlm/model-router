@@ -6,7 +6,7 @@ catalog-priced cost by model, and the last 30 days by model and effort.
 The entry is this machine's own and stays on it: ~/.claude/model-router/ledger/usage-<date>.md
 (CLAUDE_CONFIG_DIR moves it), beside the change log and the routed log. Nothing is
 committed: the repository is public, and a usage entry can carry what a machine did.
-Python so it runs on Linux, macOS and Windows; tools/ledger.sh wraps it for the systemd timer.
+Python so it runs on Linux, macOS and Windows; the widget runs it when the last entry is a month old.
 
 Usage: python3 tools/ledger.py [--stdout]
 """
@@ -20,13 +20,15 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE / 'tools'))
 import claude_home  # noqa: E402
 import consumption  # noqa: E402
+import savings  # noqa: E402
 from status import claude_version, ledger_dir  # noqa: E402  (one copy of each; status.last_usage reads where this writes)
 
 
-def body(today, claude, scan_text, usage):
+def body(today, claude, scan_text, usage, by_month=()):
     return (f"# Usage ledger, {today}\n\nClaude Code {claude or 'unknown'}. Catalog-equivalent prices (catalog/models.json); "
             "on a subscription they measure rate-limit headroom, not a bill.\n\n```\n" + scan_text + "```\n\n"
-            "## Last 30 days by model and effort\n\n```\n" + consumption.text(usage) + "\n```\n")
+            "## Last 30 days by model and effort\n\n```\n" + consumption.text(usage) + "\n```\n"
+            + (("\n## By month, against the first\n\n```\n" + "\n".join(by_month) + "\n```\n") if by_month else ''))
 
 
 def run_scan():
@@ -41,7 +43,7 @@ def main(argv=None):
     ap.add_argument('--stdout', action='store_true', help='print the entry instead of writing it')
     args = ap.parse_args(argv)
     today = datetime.date.today().isoformat()
-    text = body(today, claude_version(), run_scan(), consumption.collect(30))
+    text = body(today, claude_version(), run_scan(), consumption.collect(30), savings.summary(savings.refresh(fresh=True))['lines'])
     if args.stdout:
         sys.stdout.write(text)
         return

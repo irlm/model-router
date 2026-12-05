@@ -32,7 +32,7 @@ def scan(root, bench):
     seen = {}
     for f in root.glob('**/*.jsonl'):
         proj = f.relative_to(root).parts[0]
-        kind = 'bench' if any(b in proj for b in bench) else 'interactive'
+        kind = 'bench' if local.is_bench(proj, bench) else 'interactive'
         sub = 'subagent-file' if 'subagents' in f.parts else 'main'
         s['files'] += 1
         for line in f.open(encoding='utf-8', errors='replace'):

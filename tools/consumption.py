@@ -257,7 +257,7 @@ def collect(days=30, now=None, splits=None):
     too_old = (now - datetime.timedelta(days=2 * days + 1)).timestamp()
     for f in ROOT.glob('**/*.jsonl'):
         proj = f.relative_to(ROOT).parts[0]
-        if any(b in proj for b in BENCH):
+        if local.is_bench(proj, BENCH):
             continue
         try:
             if f.stat().st_mtime < too_old:

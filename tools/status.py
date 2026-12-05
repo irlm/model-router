@@ -2,7 +2,7 @@
 """Where the routing stands on this machine, in one screen or one JSON.
 
 Reads routing.json, catalog/models.json, the ledger, the agent files in
-~/.claude/agents, git, the Claude Code version and (on Linux) the ledger timer,
+~/.claude/agents, git, the Claude Code version,
 and says what is worth doing: a regression check after a Claude Code update,
 a price check, a pull, an apply. The mod in mod/ draws this; /router check
 prints it. Thresholds are stated in ADVICE_* below, not hidden.
@@ -18,7 +18,6 @@ import os
 import platform
 import re
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -39,6 +38,7 @@ import consumption  # noqa: E402
 import overrides  # noqa: E402
 import routed_log  # noqa: E402
 import local  # noqa: E402
+import savings  # noqa: E402
 
 ADVICE_PRICE_DAYS = 30     # prices verified longer ago than this: check the sources
 ADVICE_LEDGER_DAYS = 35    # no usage ledger for this long: write one
@@ -81,12 +81,7 @@ AGENTS_DIR = claude_home.agents_dir()     # CLAUDE_CONFIG_DIR moves these (tools
 UNUSED_DIR = claude_home.unused_dir()
 
 
-def sh(argv, cwd=None, timeout=30):
-    try:
-        p = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout, cwd=cwd)
-        return p.returncode, p.stdout.strip(), p.stderr.strip()
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return None, '', str(e)
+sh = claude_home.sh
 
 
 def claude_version():
@@ -292,20 +287,6 @@ def agents_state(routing):
     return {'dir': str(AGENTS_DIR), 'files': files, 'unused': unused, 'routed': routed}
 
 
-def timer_state():
-    if platform.system() != 'Linux':
-        return {'kind': 'none', 'note': 'the ledger timer is a Linux systemd user unit; elsewhere run /router ledger by hand'}
-    sc = shutil.which('systemctl')
-    if not sc:
-        return {'kind': 'none', 'note': 'no systemctl'}
-    rc, out, _ = sh([sc, '--user', 'list-timers', 'model-router-ledger.timer', '--no-pager', '--no-legend'])
-    if rc != 0 or not out:
-        return {'kind': 'systemd', 'installed': False, 'note': 'not installed: bash tools/install_ledger_timer.sh'}
-    # NEXT is the first three columns (day date time) and a zone
-    cols = out.split()
-    return {'kind': 'systemd', 'installed': True, 'next': ' '.join(cols[:4])}
-
-
 OVERRIDING_ENV = (
     ('CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'Claude Code ignores every agent file\'s model while it is set: the agent-file routing is dead until it is unset'),
     ('CLAUDE_CODE_EFFORT_LEVEL', 'overrides the agent files\' effort and the effort the router sets on a call'),
@@ -323,11 +304,23 @@ def read_settings():
 
 def env_advice(env, settings):
     """One line per setting that defeats the routing without a word from the widget (code.claude.com/docs/en/sub-agents,
-    2026-11-26): the three environment variables above, and a permission rule on Agent(model:...) that can deny a routed call."""
+    2026-11-26): the three environment variables above, a permission rule on Agent(model:...) that can deny a routed call, and
+    another PreToolUse hook on the Agent call."""
     out = [f"{var} is set ({env[var]}): {what}" for var, what in OVERRIDING_ENV if env.get(var)]
     rules = [r for r in ((settings.get('permissions') or {}).get('deny') or []) if isinstance(r, str) and r.startswith('Agent(model:')]
     if rules:
         out.append(f"permission rule {', '.join(rules)} in settings.json can deny a routed Agent call (Claude Code 2.1.331 matches the subagent's model)")
+    # Another hook on the Agent call (a second router, a gate that demands a model): both see the call, and which rewrite wins
+    # is not documented. Only a matcher that names Agent or Task is counted; a catch-all logger is not.
+    others = []
+    for entry in (settings.get('hooks') or {}).get('PreToolUse') or []:
+        matcher = entry.get('matcher') if isinstance(entry, dict) else None
+        if isinstance(matcher, str) and re.search(r'\b(Agent|Task)\b', matcher):
+            cmds = [h.get('command') or h.get('type') or '?' for h in entry.get('hooks') or [] if isinstance(h, dict)]
+            others.append(f"{matcher}: {'; '.join(str(c)[:80] for c in cmds) or '?'}")
+    if others:
+        out.append(f"another PreToolUse hook in settings.json acts on Agent calls ({' | '.join(others)}): "
+                   "it and the router both see each call and which one's model wins is not documented; keep one")
     return out
 
 
@@ -681,6 +674,17 @@ def suggest_fixed(fx, days=USAGE_DAYS, parked=0):
 
 
 # Which part of a realized window answers each suggestion: a class of Agent call, or the main sessions.
+AGENT_SIDE = ('lookups', 'explore', 'browser', 'synthesis')   # suggestions on the Agent calls: disjoint, so they add up
+
+
+def open_saving(suggestions):
+    """The upper bound of what the suggestions could save together: the Agent-call ones summed, plus the largest of the others
+    (they price the same main-session messages, each its own way). The pane's "up to" figure; a dismissed one is not open."""
+    live = [g for g in suggestions if g.get('saving') and not g.get('dismissed')]
+    on_agents = lambda g: g['id'] in AGENT_SIDE or g['id'].startswith('learned:')
+    return sum(g['saving'][1] for g in live if on_agents(g)) + max([g['saving'][1] for g in live if not on_agents(g)] or [0])
+
+
 SUGG_SCOPE = {'explore': ('class', 'code-explore'), 'browser': ('class', 'browser-flow'), 'synthesis': ('class', 'research-synthesis'),
               'lookups': ('class', 'fact-lookup'), 'effort': ('main', 'effort'), 'tier': ('main', 'model')}
 
@@ -1005,7 +1009,6 @@ def collect(fetch=False):
     reg = last_regress()
     git = git_state(fetch)
     agents = agents_state(routing)
-    timer = timer_state()
     for f in families:
         f['last_check'] = (reg or {}).get('rows', {}).get(f['name'])
         lc = f['last_check']
@@ -1078,8 +1081,6 @@ def collect(fetch=False):
     clone = bool(os.environ.get('MODEL_ROUTER_CLONE'))   # the install's clone: the ledger prints to the pane, nothing is committed
     if not clone and (usage_last is None or (days_since(usage_last, today) or 0) > ADVICE_LEDGER_DAYS):
         advice.append(f"no usage ledger since {usage_last}: /router ledger")
-    if not clone and timer.get('kind') == 'systemd' and not timer.get('installed'):
-        advice.append('ledger timer not installed: bash tools/install_ledger_timer.sh')
     if not version:
         advice.append('claude CLI not found on PATH: nothing can run here')
     advice += transcript_notes(usage)
@@ -1098,13 +1099,20 @@ def collect(fetch=False):
         advice.append(f"{sum(r['msgs'] for r in unpriced)} messages in {USAGE_DAYS} days on model ids without a catalog price "
                       f"({', '.join(sorted(set(r['model'].split(' ')[0] for r in unpriced)))}): totals understate; add them to catalog/models.json")
 
+    # The record that outlives the window: the months against the first one, and today's open saving beside its peak.
+    try:
+        savings.refresh()
+        saved = savings.summary(savings.record_open(open_saving(suggestions), usage['main']['total'] + usage['subagents']['total']))
+    except Exception as e:   # the record is a convenience: a status without it is still a status
+        saved = {'baseline': None, 'months': [], 'saved_total': 0, 'open': None, 'lines': [], 'error': str(e)}
+
     return {'at': datetime.datetime.now().isoformat(timespec='minutes'), 'platform': platform.system(), 'host': platform.node(),
             'python': sys.version.split()[0], 'claude': version, 'repo': git,
             'routing': {'version': routing.get('version'), 'decided': routing.get('decided')},
             'families': families, 'agents': agents, 'widget': {'version': wv, 'tagged': tagged}, 'install': install,
             'catalog': {'verified_oldest': oldest, 'age_days': age, 'models': models, 'prices': catalog_prices(catalog),
                         'fees_verified': (catalog.get('fees') or {}).get('verified')},
-            'ledger': {'usage_last': last_usage(), 'regress_last': reg}, 'timer': timer, 'advice': advice,
+            'ledger': {'usage_last': last_usage(), 'regress_last': reg}, 'advice': advice,
             'usage': {'days': usage['days'], 'since': usage['since'], 'main_total': usage['main']['total'], 'main_out_cost': usage['main']['out_cost'],
                       'main_rows': [{k: r[k] for k in ('model', 'effort', 'msgs', 'cost', 'out_cost')} for r in usage['main']['rows'] if r['cost'] >= 0.5 or r['model'].endswith('(no price)')],
                       'subagents_total': usage['subagents']['total'], 'subagent_calls': len(usage['subagents']['calls']),
@@ -1115,7 +1123,8 @@ def collect(fetch=False):
             'routed_window': {'n': len(routed), 'kept': sum(1 for r in routed if r.get('decision') == 'kept')},
             'unmeasured_models': stale,
             'changes': {'events': events[-5:], 'realized': realized['latest'] if realized else None, 'history': realized['history'] if realized else []},
-            'thresholds': {'price_days': ADVICE_PRICE_DAYS, 'ledger_days': ADVICE_LEDGER_DAYS, 'regress_days': ADVICE_REGRESS_DAYS}}
+            'savings': saved,
+            'thresholds': {'price_days': ADVICE_PRICE_DAYS, 'ledger_days': ADVICE_LEDGER_DAYS, 'regress_days': ADVICE_REGRESS_DAYS, 'prefix_tokens': PREFIX_TOKENS}}
 
 
 def doctor_text(s):
@@ -1154,7 +1163,7 @@ def text(s):
     out += ['', f"agents: {a['files']} files in {a['dir']}, {a['unused']} unused; routed {applied}/{len(a['routed'])} applied",
             f"prices: verified {s['catalog']['verified_oldest']} ({s['catalog']['age_days']} days)   "
             f"ledger: usage {s['ledger']['usage_last']}, regress {(s['ledger']['regress_last'] or {}).get('date')} "
-            f"on {(s['ledger']['regress_last'] or {}).get('claude')}   timer: {s['timer'].get('next') or s['timer'].get('note')}", '']
+            f"on {(s['ledger']['regress_last'] or {}).get('claude')}", '']
     out += ['advice: nothing to do'] if not s['advice'] else ['advice:'] + [f"  - {x}" for x in s['advice']]
     u = s['usage']
     out += ['', f"consumption, last {u['days']} days since {u['since']} (catalog $ = headroom on a subscription): "
@@ -1173,7 +1182,7 @@ def text(s):
                 out.append(f"  {label:<28}{x['tokens']:>7} tokens  ${x['cost']:>6.2f}" + (f"  {x['unused_n']} of {x['n']} not used in the window" if 'n' in x else ''))
         for b in fx['bodies'][:5]:
             out.append(f"  skill {b['skill'][:34]:<34} {b['tokens']:>6} tokens  ${b['cost']:>6.2f}  {b['loads']} loads, on {b['requests']} requests, {b['commands']:.0%} commands")
-    out.append('')
+    out += [''] + ((s.get('savings') or {}).get('lines') or []) + ['']
     if not s['suggestions']:
         out.append('suggestions: none from the last window')
     r = (s.get('changes') or {}).get('realized')

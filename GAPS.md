@@ -1,4 +1,4 @@
-# What is still open (2026-11-26)
+# What is still open (2026-12-05)
 
 The benchmark and the widget are described in `README.md`; what each version changed is in
 `CHANGELOG.md` (the widget) and the `results/<cell>/` readings (the measurements). This file keeps only
@@ -48,17 +48,15 @@ one measured, the hard pressure line, the command names). What the pass leaves o
 Four readers (`docs/reviews/2026-11-26-pass.md`): the widget, the Python data side, the subagents against the current Claude Code
 docs, the field since 2026-11-18. Widget 0.33.0 closed the confirmed defects (`CHANGELOG.md`). Still open from it:
 
-11. **The `{ deny }` shape at the hard line is unverified on the engine.** A skipped call returns `{ deny: ... }` from the
+11. ~~The `{ deny }` shape at the hard line is unverified on the engine.~~ Settled in 0.35.0 from the engine's types. As found: A skipped call returns `{ deny: ... }` from the
     `tool.call` hook; the widget's types have no `deny` and the test treats the skip as a thrown error. If the engine hands a
     returned object to the main model as the tool result, it gets a stringified object, not a denial. One spawn at a full window
     on the installed CLI settles it; the engine's hook types are not in the checkout.
-12. **Small widget items left as found:** the refresh clock and the upgrade check are registered on every `session.start` with no
-    guard (a re-fired start stacks timers); `saveReport` writes against the process cwd and `runs.py export` against the session's;
-    two Explore calls 30 s apart sharing half their words read as a re-issue; an agent whose turn ends with `reason: 'error'` but
-    whose tool result is not an error does not escalate; `PREFIX_TOKENS` and `prefixShareOf` restate `status.py`.
-13. **Small Python items left as found:** `BENCH` skip keys match by substring; an Agent call inside a subagent file registers
-    with the subagent file as its session; `decide.fmt_cand` raises on a cell with no wall times; `sh()` and the date format are
-    duplicated; the subagent's own prefix write is still unmeasured (item 10). Haiku 5.5 prompts over 100k tokens pay five times
+12. **Small widget items:** closed in 0.34.2 and 0.35.0 but one: two Explore calls 30 s apart sharing half their words read as
+    a re-issue (item 21). `prefixShareOf` still restates `status.py prefix_cost_share` for the agent that is running (the size
+    it uses comes from `status.py` now).
+13. **Small Python items left:** an Agent call inside a subagent file registers with the subagent file as its session; the
+    date format is written in three files; the subagent's own prefix write is still unmeasured (item 10). Haiku 5.5 prompts over 100k tokens pay five times
     the rate and the catalog does not model it (a browser flow with a long context is under-priced).
 14. **From the field** (section 7 of the pass): failure causes classified before a bound or an escalation is charged (AutoMode
     0.12; item 3 is its consumer); a user-set maximum tier and a delegation spend cap beside the pressure lines (crisnahine,
@@ -66,6 +64,39 @@ docs, the field since 2026-11-18. Widget 0.33.0 closed the confirmed defects (`C
     warning (AutoMode); a delegated-share-of-session line from the OTel attributes 2.1.331 added (frugal). Escalation on the
     main model's re-issue is no longer unique (crisnahine's "Redo:" marker, a fixed ladder); Wilson bounds with the runner
     ablation, the regression suite per Claude Code version and the run graph still are.
+
+### From the 2026-12-05 pass
+
+One reader over the field (READMEs only, no source read) and the code after an upgrade from 0.24.0; widgets 0.34.2 and 0.35.0
+have what was code (`CHANGELOG.md`). Nothing public combines a measured per-family table, the hook that applies it and the limit
+accounting; the nearest are furkanzt/claude-agenting (a measured table and a gate) and robertanton81/claude-subagent-router (a
+classifier hook, an evaluation method with no results yet).
+
+Closed in 0.35.0: item 11 (the `{ deny }` shape is the engine's own, from its types); item 15 in code (a workflow's agents are
+routed on the spawn; no workflow has been run with the pane open yet, so the effort on their requests is untested live); item 16
+as a rule (`decide.py --unit task`, `--min-saving`, the `silent` families named); of item 12 the report's folder and the
+error-ended agent; of item 13 the skip keys, `fmt_cand`, `sh()`; most of item 20.
+
+Still open:
+
+15. ~~Workflow `agent()` calls~~ routed in 0.35.0. One workflow run with the pane open confirms the effort reaches their requests.
+16. **Which unit decides the silent families.** By task, web_research goes to sonnet low (0.87 against haiku's 0.83 over 26
+    tasks; by run haiku holds at 76/78). Sonnet has one trial per task there and haiku three, so the comparison is thin either
+    way: two more sonnet trials (about $3) would settle it before the unit is changed.
+17. **What a model or effort switch costs in rewritten cache.** claude-cache-audit assigns each cache rebuild a cause
+    (compaction, model switch, expired TTL, prefix change) with its premium over a read; the realized saving here does not
+    subtract it. The monthly record (`tools/savings.py`) has the writes in it, so a switch that rewrote more shows there as cost.
+18. **Where each number comes from.** Claude-Code-Usage-Monitor tags every figure official, local estimate or unknown. The pane
+    says "catalog prices" on its totals; no figure is set beside Claude Code's own cost tally.
+19. **The router judged whole.** Arms off, forced cheap, shadow and enforced on whole sessions (claude-subagent-router's method).
+    The monthly record is the observational version of it: no arm, so what it shows is the mix, not the cause.
+20. **25 type warnings left in `mod/tests`** (the `turn.step` and `process.spawn` mocks, `text` possibly undefined, two tool
+    calls with a loose input): the 65 tests pass.
+21. **The re-issue test reads three to five words.** "find the parser again" and "find the parser for yaml" share the same
+    two words in three with "find the parser": a description cannot tell a repeat from a neighbour. The prompt would; the
+    routed rows do not keep it (item 12).
+22. **What the suggestions do not learn from.** A dismissed suggestion and a verdict of "wrong so far" change nothing in the
+    next estimate; the struggle rate per project and class is the only thing a machine teaches its own routing.
 
 ## Done, from the 2026-10-31 plan
 

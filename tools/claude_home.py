@@ -5,7 +5,19 @@ CLAUDE_CONFIG_DIR moves the whole folder (a second profile, a test machine); wit
 second profile changes it with the variable alone.
 """
 import os
+import subprocess
 from pathlib import Path
+
+
+def sh(argv, cwd=None, timeout=30):
+    """(rc, stdout, stderr) of a command, the one runner status.py and upgrade.py share; a missing program or a timeout is
+    rc 127 with the reason in stderr."""
+    try:
+        p = subprocess.run(argv, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout,
+                           encoding='utf-8', errors='replace')
+        return p.returncode, p.stdout.strip(), p.stderr.strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, '', str(e)
 
 
 def config_dir():

@@ -21,6 +21,17 @@ class EnvAdvice(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertIn('Agent(model:opus)', lines[0])
 
+    def test_another_hook_on_the_agent_call_is_named_a_catch_all_is_not(self):
+        hooks = {'PreToolUse': [{'matcher': 'Agent|Task', 'hooks': [{'type': 'command', 'command': 'python3 ~/.claude/hooks/route.py'}]},
+                                {'matcher': '*', 'hooks': [{'type': 'command', 'command': 'log.sh'}]},
+                                {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'guard.sh'}]}],
+                 'SessionStart': [{'matcher': 'Agent', 'hooks': []}]}
+        lines = status.env_advice({}, {'hooks': hooks})
+        self.assertEqual(len(lines), 1)
+        self.assertIn('Agent|Task: python3 ~/.claude/hooks/route.py', lines[0])
+        self.assertNotIn('log.sh', lines[0])
+        self.assertEqual(status.env_advice({}, {'hooks': {'PreToolUse': []}}), [])
+
     def test_nothing_set_says_nothing(self):
         self.assertEqual(status.env_advice({'CLAUDE_CODE_SUBAGENT_MODEL': 'haiku', 'HOME': '/x'}, {'permissions': {'allow': ['Agent(model:*)']}}), [])
 

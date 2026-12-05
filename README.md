@@ -25,14 +25,16 @@ desktop app's local sessions and VS Code on that computer; cloud sessions on cla
 local plugins. Windows works the same way (Git for Windows, Python 3, then the same line; `mod/README.md`,
 "Windows", has the details).
 
-To update, at a terminal:
+To update: `/router upgrade` in a session (0.30.0 and later), or at a terminal, on any version:
 
 ```
 claude plugin marketplace update model-router
 claude plugin update model-router@model-router
 ```
 
-then restart Claude Code (`/restart` on macOS and Linux). The pane names the widget version it runs and
+then restart Claude Code (`/restart` on macOS and Linux). `claude plugin list` says which version is
+installed. An install older than 0.30.0 has no `/router upgrade` yet: the two lines above bring it to the
+newest version in one step, whatever it started from (`mod/README.md`, "Upgrading an old install"). The pane names the widget version it runs and
 says, in yellow, when a newer one is on disk waiting for a reload. From a checkout, without a push:
 `claude plugin marketplace add <the checkout>` then `claude plugin install model-router@model-router`;
 Claude Code reads the widget from that folder, so a commit shows at the next start or `/reload-plugins`.
@@ -278,6 +280,7 @@ tools/claude_home.py   where Claude Code keeps its files (~/.claude, or CLAUDE_C
 tools/fixtures/          transcript rows as each Claude Code version writes them, content replaced: the format test
 tools/status.py          where the routing stands on this machine, what is worth doing, and the suggestions (text or --json)
 tools/consumption.py     the last 30 days of interactive work by model and effort, every Agent call priced and classified
+tools/savings.py         the months against the first one (the same tokens at its price per token) and the open saving beside its peak
 tools/runs.py            the runs the widget saved (list, show, export as markdown), and runs rebuilt from the transcripts
 tools/update.py          re-check: regress.py on every family whose fixtures exist here, then commit and push
 mod/                     the Claude Code widget: status line, the main pane and the run monitor over the scripts above
@@ -357,7 +360,7 @@ is acted on agree. `claude plugin validate mod` and `claude plugin test mod` che
 - `mod/`: the Claude Code widget (see What you see); `.claude-plugin/marketplace.json` at the root makes this repository its marketplace.
 - `docs/runs/`: run reports written by `/router monitor save` (none committed here; yours land in your project).
 - `tools/`: `usage_scan.py` (the transcript scan behind `GAPS.md` and the ledger), `prune_agents.py`,
-  `status.py`, `update.py`, `runs.py`, `ledger.py` (`ledger.sh` wraps it for the timer), `install_ledger_timer.sh` (a monthly systemd user timer, `model-router-ledger.timer`, 1st of the month 09:00; installed 2026-11-01, `--remove` undoes it).
+  `status.py`, `update.py`, `runs.py`, `ledger.py` (the widget runs it when the last ledger is a month old; the systemd timer that did it before 0.31.0 is gone in 0.35.0: `systemctl --user disable --now model-router-ledger.timer` removes one installed earlier).
 - `runs/<bench>/`: one receipt per call (`runs-<model>-<effort>[-kunit]-t<trial>.jsonl`). Committed.
 - `results/<cell>/`: the tables and a short reading of each cell.
 

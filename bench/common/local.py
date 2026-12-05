@@ -48,6 +48,20 @@ def resolve(path):
     return os.path.expanduser(s)
 
 
+def is_bench(project, fragments=None):
+    """Whether a transcript project-directory name is a benchmark session: a fragment found at the start of a name part
+    ('-tmp-web-research-x1' has 'tmp-web-research-'; 'my-scratchpads' has no 'scratchpad' at a boundary on both sides
+    unless the fragment ends in '-', which marks a prefix)."""
+    for b in (skip_projects() if fragments is None else fragments):
+        i = project.find(b)
+        while i != -1:
+            end = i + len(b)
+            if (i == 0 or project[i - 1] == '-') and (b.endswith('-') or end == len(project) or project[end] == '-'):
+                return True
+            i = project.find(b, i + 1)
+    return False
+
+
 def skip_projects():
     """Fragments of transcript project-directory names that belong to benchmark sessions."""
     return OWN_MARKERS + tuple(cfg().get('skip_projects', []))
